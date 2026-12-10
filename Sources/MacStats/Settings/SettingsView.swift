@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 // UI layer: the Settings window (docs/kb/product-spec.md section 9, docs/kb/configuration.md).
 
-enum SettingsTab: Hashable { case items, menu, general, history }
+enum SettingsTab: Hashable { case items, menu, general, network, history }
 
 @MainActor
 @Observable
@@ -54,6 +54,7 @@ struct SettingsView: View {
             ItemsSettings().tabItem { Text("Items") }.tag(SettingsTab.items)
             MenuSettings().tabItem { Text("Menu") }.tag(SettingsTab.menu)
             GeneralSettings().tabItem { Text("General") }.tag(SettingsTab.general)
+            NetworkSettings().tabItem { Text("Network") }.tag(SettingsTab.network)
             HistorySettings().tabItem { Text("History") }.tag(SettingsTab.history)
         }
         .padding(16)
@@ -424,6 +425,66 @@ struct GeneralSettings: View {
         guard panel.runModal() == .OK, let url = panel.url,
               let data = try? Data(contentsOf: url), let config = try? ConfigStore.decode(data) else { return }
         model.replaceConfig(config)
+    }
+}
+
+// MARK: Network
+
+struct NetworkSettings: View {
+    @Environment(AppModel.self) var model
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Find high network activity", isOn: model.binding(\.network.detectHighActivity))
+                Picker("More than", selection: model.binding(\.network.highActivityMB)) {
+                    ForEach(NetworkConfig.highActivityMBOptions, id: \.self) { Text("\($0) MB").tag($0) }
+                }
+                .disabled(!model.config.network.detectHighActivity)
+                Picker("In", selection: model.binding(\.network.highActivitySeconds)) {
+                    ForEach(NetworkConfig.highActivitySecondsOptions, id: \.self) { Text("\($0) seconds").tag($0) }
+                }
+                .disabled(!model.config.network.detectHighActivity)
+                Picker("And compared with normal traffic", selection: model.binding(\.network.normalFactor)) {
+                    ForEach(NetworkConfig.normalFactorOptions, id: \.self) { f in
+                        Text(f == 0 ? "Don't compare" : "At least \(f)× normal").tag(f)
+                    }
+                }
+                .disabled(!model.config.network.detectHighActivity)
+                Text("Normal traffic is learned over about 10 minutes. Comparing with it stops a steady stream, like video, from counting as high activity all the time.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Text("High activity")
+            }
+            Section {
+                Picker("Keep tracking after menus close", selection: model.binding(\.network.keepTrackingSeconds)) {
+                    ForEach(NetworkConfig.keepTrackingSecondsOptions, id: \.self) { s in
+                        Text(s == 0 ? "Stop right away" : "\(s / 60) min").tag(s)
+                    }
+                }
+                Text("Per-app tracking uses nettop. It runs while a Mac Stats menu or the Network Activity window is open, for this time after the menus close, and during high activity.")
+                    .font(.caption).foregroundStyle(.secondary)
+                LabeledContent("Network Activity") {
+                    Button("Open…") { model.openNetworkWindow?() }
+                }
+            } header: {
+                Text("App tracking")
+            }
+            Section {
+                Picker("Public IP", selection: model.binding(\.network.publicIP)) {
+                    ForEach(PublicIPMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Text("Mac Stats asks Cloudflare (1.1.1.1) over HTTPS, with ipify as a backup, only when you open the Public IP panel. The answer is kept for 5 minutes. This is the only time Mac Stats uses the internet.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if model.config.network.publicIP == .eachPath {
+                    Text("Each network path also asks once through every interface, for example Wi-Fi and each VPN tunnel. The request through Wi-Fi or Ethernet goes around your VPN, so the service sees your real address.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            } header: {
+                Text("Public IP")
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 

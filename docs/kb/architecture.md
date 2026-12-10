@@ -14,9 +14,9 @@ StatsKit collectors ──► Sampler (actor) ──► StatsStore (@MainActor, 
 
 | Target | Layer | Contents | Platform |
 | --- | --- | --- | --- |
-| `StatsCore` | model / domain | Config model and defaults, metric descriptors, snapshot types, ring buffers, tiered history and downsampling, formatting, scale math, time labels, CPU and counter delta math. Foundation only. | macOS and Linux (tested on both) |
-| `StatsKit` | data | Collectors (Mach, sysctl, IOKit, libproc, `nettop`), process sampler, `Sampler` actor, SQLite history database, folder scanner. | macOS |
-| `MacStats` | UI (executable) | App entry, status items and menu bar renderer, panel controller (3 levels), SwiftUI views (menus, overview, charts, breakdowns), settings window. | macOS |
+| `StatsCore` | model / domain | Config model and defaults, metric descriptors, snapshot types, ring buffers, tiered history and downsampling, formatting, scale math, time labels, CPU and counter delta math, stable ranking and heat levels (`Presentation/StableRanking.swift`), high activity detector and per-app network tracker (`Network/NetActivity.swift`). Foundation only. | macOS and Linux (tested on both) |
+| `StatsKit` | data | Collectors (Mach, sysctl, IOKit, libproc, `nettop`), process sampler, `Sampler` actor, SQLite history database, network events file (`NetEventStore`), public IP lookup (`PublicIPLookup`, the only network request), folder scanner. | macOS |
+| `MacStats` | UI (executable) | App entry, status items and menu bar renderer, panel controller (3 levels), SwiftUI views (menus, overview, charts, breakdowns), settings window, Network Activity window (`Network/`). | macOS |
 | `StatsCoreTests` | tests | Unit tests for StatsCore. | macOS and Linux |
 
 ## Sampling schedule
@@ -26,7 +26,15 @@ StatsKit collectors ──► Sampler (actor) ──► StatsStore (@MainActor, 
   or the **On battery** interval when on battery power.
 - Process scans (CPU, memory, disk per process) run every 2 s, and only while a panel that shows them is open,
   or when per-app history is on (every 5 s, top 20 apps).
-- `nettop` runs only while Network → Top apps is open. Per-app GPU only while GPU → Top apps is open.
+- `nettop` runs in its own loop while per-app tracking is on (product-spec section 12.1): a menu or the Network
+  Activity window is open, the menus closed less than "keep tracking" ago, or high activity is going on.
+  `AppModel.updateNetTracking()` (UI layer, `Sources/MacStats/AppModel.swift`) decides this every second.
+  Per-app GPU only while GPU → Top apps is open.
+- The high activity detector gets the network totals every round. When detection is on and there is no Network
+  item, the network totals are still sampled every 2 s.
+- Ranked lists: after each round, `AppModel.updateRankings` feeds the open lists' live values into their
+  `StableRanking`; `BreakdownPresenter` builds the rows in slot order and adds the heat levels.
+- `PanelController.syncSizes()` runs every second and makes each open panel match its content size, as a safety net.
 - Disk usage: every 10 min, plus once when a menu opens.
 
 ## History
@@ -63,13 +71,18 @@ so short spikes survive downsampling.
 - The app logs through Apple's unified logging (`os.Logger`), subsystem `app.macstats.MacStats`,
   categories `app`, `menubar`, `panels`, `history`, `sampling` (`Sources/MacStats/Support/Log.swift`).
 - Logged: launch (version, macOS, screens), menu bar items, clicks, panel show/place/close with sizes,
-  history load counts, first sample, errors. Never process names, file paths or other personal data.
+  history load counts, first sample, per-app tracking start and stop, high activity start and end (data size only),
+  which service answered the public IP lookup (never the address), errors. Never process names, file paths or other personal data.
 - Collect a log: `log show --last 30m --info --predicate 'subsystem == "app.macstats.MacStats"'`.
 
 ## UI smoke test
 
 - `MACSTATS_SELFTEST=<report file>` runs `Sources/MacStats/SelfTest.swift`: it opens the CPU menu, the Network
-  side menu and the Interfaces breakdown, then the overview (⌥-click), the same way a click does. Each panel must
-  be visible, at least 100 points wide and 50 tall, and on a screen. It writes the report and exits 0 (pass) or 1 (fail).
-- CI runs it on macOS after bundling, takes two screenshots, and uploads the report and screenshots.
+  side menu, Top apps and the Interfaces breakdown, then the overview (⌥-click), the same way a click does. Each panel
+  must be visible, at least 100 points wide and 50 tall, and on a screen. Top apps must keep one size for 2.5 s,
+  and `nettop` must run while a menu is open. Then it opens Settings by `macstats://settings` and the Network
+  Activity window by `macstats://network`, which must be visible with tracking on. It writes the report and exits
+  0 (pass) or 1 (fail).
+- CI runs it on macOS after bundling, takes three screenshots (menus, overview, network window), and uploads the
+  report and screenshots.
 - During the test, CI also starts a second copy of the app and fails if it does not quit by itself (single instance).

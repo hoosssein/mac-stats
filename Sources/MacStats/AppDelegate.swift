@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var statusBar = StatusBarController(model: model)
     private lazy var panels = PanelController(model: model)
     private lazy var settings = SettingsWindowController(model: model)
+    private lazy var networkWindow = NetworkWindowController(model: model)
     private var observers: [NSObjectProtocol] = []
     private var selfTest: SelfTest?
 
@@ -23,12 +24,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panels.statusBar = statusBar
         panels.openSettings = { [weak self] id in self?.settings.show(itemID: id) }
         model.onConfigChange = { [weak self] old, new in self?.configChanged(old, new) }
-        model.onTick = { [weak self] in self?.statusBar.redraw() }
+        model.onTick = { [weak self] in
+            self?.statusBar.redraw()
+            self?.panels.syncSizes()
+        }
+        model.openNetworkWindow = { [weak self] in
+            self?.panels.close()
+            self?.networkWindow.show()
+        }
 
         statusBar.rebuild()
         model.start()
         if let path = SelfTest.reportPath {
-            selfTest = SelfTest(panels: panels, statusBar: statusBar, reportPath: path)
+            selfTest = SelfTest(panels: panels, statusBar: statusBar, model: model, reportPath: path)
             selfTest?.run()
         }
 
@@ -58,12 +66,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// `macstats://settings` opens Settings; `macstats://settings/<item id>` selects that item.
+    /// `macstats://network` opens the Network Activity window.
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where url.scheme == "macstats" {
-            Log.app.notice("open url \(url.host ?? "", privacy: .public)")
-            if url.host == "settings" {
+        for url in urls where url.scheme?.lowercased() == "macstats" {
+            let host = url.host?.lowercased() ?? ""
+            Log.app.notice("open url \(host, privacy: .public)")
+            switch host {
+            case "settings":
                 let itemID = url.pathComponents.count > 1 ? url.pathComponents[1] : nil
                 settings.show(itemID: itemID.flatMap { model.config.item(id: $0) != nil ? $0 : nil })
+            case "network":
+                panels.close()
+                networkWindow.show()
+            default:
+                Log.app.error("unknown macstats:// address")
             }
         }
     }
@@ -82,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if old.general.appearance != new.general.appearance {
             panels.applyAppearance()
             settings.applyAppearance()
+            networkWindow.applyAppearance()
         }
         statusBar.rebuild()
         // Close the panels if their menu bar item is gone.

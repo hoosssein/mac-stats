@@ -167,6 +167,44 @@ public struct HistoryConfig: Codable, Equatable, Sendable {
     }
 }
 
+/// High network activity detection (docs/kb/configuration.md section 6).
+public struct NetworkConfig: Codable, Equatable, Sendable {
+    public static let highActivityMBOptions = [5, 10, 25, 50, 100]
+    public static let highActivitySecondsOptions = [10, 20, 30, 60]
+    public static let keepTrackingSecondsOptions = [0, 60, 120, 300]
+    public static let normalFactorOptions = [0, 2, 3, 5]
+
+    public var detectHighActivity: Bool = true
+    /// Megabytes (base 1000) moved in the window that count as high activity.
+    public var highActivityMB: Int = 10
+    public var highActivitySeconds: Int = 20
+    /// The window's rate must also be this many times the learned normal rate (0 = fixed threshold only).
+    public var normalFactor: Int = 3
+    /// How long per-app tracking keeps running after the last menu closes.
+    public var keepTrackingSeconds: Int = 120
+    /// The Public IP panel may ask a web service (Cloudflare, ipify as backup) when it opens.
+    public var publicIP: PublicIPMode = .onRequest
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = NetworkConfig()
+        detectHighActivity = (try? c.decodeIfPresent(Bool.self, forKey: .detectHighActivity)) ?? d.detectHighActivity
+        highActivityMB = ItemConfig.allowed((try? c.decodeIfPresent(Int.self, forKey: .highActivityMB)) ?? nil,
+                                            NetworkConfig.highActivityMBOptions, d.highActivityMB)
+        highActivitySeconds = ItemConfig.allowed((try? c.decodeIfPresent(Int.self, forKey: .highActivitySeconds)) ?? nil,
+                                                 NetworkConfig.highActivitySecondsOptions, d.highActivitySeconds)
+        normalFactor = ItemConfig.allowed((try? c.decodeIfPresent(Int.self, forKey: .normalFactor)) ?? nil,
+                                          NetworkConfig.normalFactorOptions, d.normalFactor)
+        keepTrackingSeconds = ItemConfig.allowed((try? c.decodeIfPresent(Int.self, forKey: .keepTrackingSeconds)) ?? nil,
+                                                 NetworkConfig.keepTrackingSecondsOptions, d.keepTrackingSeconds)
+        publicIP = (try? c.decodeIfPresent(PublicIPMode.self, forKey: .publicIP)) ?? d.publicIP
+    }
+
+    public var thresholdBytes: Double { Double(highActivityMB) * 1_000_000 }
+}
+
 public struct AppConfig: Codable, Equatable, Sendable {
     public static let currentVersion = 1
 
@@ -177,6 +215,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var menu = MenuConfig()
     public var general = GeneralConfig()
     public var history = HistoryConfig()
+    public var network = NetworkConfig()
 
     public init() {}
 
@@ -207,6 +246,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         menu = (try? c.decodeIfPresent(MenuConfig.self, forKey: .menu)) ?? MenuConfig()
         general = (try? c.decodeIfPresent(GeneralConfig.self, forKey: .general)) ?? GeneralConfig()
         history = (try? c.decodeIfPresent(HistoryConfig.self, forKey: .history)) ?? HistoryConfig()
+        network = (try? c.decodeIfPresent(NetworkConfig.self, forKey: .network)) ?? NetworkConfig()
         // Ids must be unique; drop later duplicates.
         var seen = Set<String>()
         items = items.filter { seen.insert($0.id).inserted }

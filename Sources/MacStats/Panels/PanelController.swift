@@ -17,6 +17,11 @@ enum PanelContent: Equatable {
         if case .breakdown(_, let k) = self { return k }
         return nil
     }
+
+    var breakdownItemID: String? {
+        if case .breakdown(let id, _) = self { return id }
+        return nil
+    }
 }
 
 /// A borderless, non-activating panel that can still take key events (for Esc).
@@ -114,7 +119,8 @@ final class PanelController {
         anchorID = nil
         statusBar?.highlight(nil)
         removeMonitors()
-        model.setOpenBreakdowns([])
+        model.setOpenBreakdowns([:])
+        model.panelsClosed()
     }
 
     /// Replaces what level 0 shows (overview ⇄ item menu in place).
@@ -141,7 +147,22 @@ final class PanelController {
     }
 
     private func syncBreakdowns() {
-        model.setOpenBreakdowns(Set(contents.compactMap { $0?.breakdownKind }))
+        var open: [BreakdownKind: String] = [:]
+        for c in contents {
+            if let c, let kind = c.breakdownKind, let id = c.breakdownItemID { open[kind] = id }
+        }
+        model.setOpenBreakdowns(open)
+    }
+
+    /// Called once a second: makes each open panel match its content's size, in case a size change
+    /// was not reported (a panel too small for its rows would cut them off).
+    func syncSizes() {
+        for level in 0..<PanelController.levels {
+            guard contents[level] != nil, let host = hosts[level] else { continue }
+            var size = host.intrinsicContentSize
+            if !(size.width >= 10 && size.height >= 10) { size = host.fittingSize }
+            contentSizeChanged(level: level, size: size)
+        }
     }
 
     // MARK: Showing a level

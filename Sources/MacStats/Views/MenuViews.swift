@@ -150,6 +150,11 @@ struct ItemFooter: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if item.kind == .network {
+                MenuRow(level: level, id: "f:netwin", label: "Network activity…", action: {
+                    model.openNetworkWindow?()
+                })
+            }
             MenuRow(level: level, id: "f:am", label: "Open Activity Monitor", action: {
                 panels.close()
                 NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app"))

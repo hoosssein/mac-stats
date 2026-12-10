@@ -379,3 +379,291 @@ final class ConfigFileTests: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 }
+
+/// Stable top lists, heat colors, high activity detection and per-app network history (0.2.0).
+final class StableListTests: XCTestCase {
+    private func c(_ key: String, _ v: Double) -> RankCandidate {
+        RankCandidate(key: key, value: v, row: ListRow(id: key, name: key, value: "\(v)"))
+    }
+
+    func testFirstFillIsSortedThenOrderStays() {
+        var r = StableRanking(capacity: 3)
+        r.update([c("a", 1), c("b", 5), c("c", 3), c("d", 2)], now: 0)
+        XCTAssertEqual(r.slots, ["b", "c", "d"])
+        XCTAssertEqual(r.moreCount, 1)
+        // Values swap places: the order does not move.
+        r.update([c("a", 1), c("b", 2), c("c", 4), c("d", 5)], now: 1)
+        XCTAssertEqual(r.slots, ["b", "c", "d"])
+    }
+
+    func testFreeSlotsFillAtTheEnd() {
+        var r = StableRanking(capacity: 4)
+        r.update([c("a", 2)], now: 0)
+        r.update([c("a", 2), c("b", 9)], now: 1)
+        XCTAssertEqual(r.slots, ["a", "b"])
+    }
+
+    func testQuietMemberIsReplacedInPlaceAfterHold() {
+        var r = StableRanking(capacity: 2, holdSeconds: 30)
+        r.update([c("a", 10), c("b", 8)], now: 0)
+        // b goes quiet; e is small but active. b keeps its slot while its peak is fresh.
+        r.update([c("a", 10), c("e", 1)], now: 10)
+        XCTAssertEqual(r.slots, ["a", "b"])
+        let rows = r.rows(live: [c("a", 10), c("e", 1)])
+        XCTAssertTrue(rows[1].row.idle)
+        XCTAssertEqual(rows[1].row.value, "–")
+        // After the hold time, e takes b's slot (position 2), and a does not move.
+        r.update([c("a", 10), c("e", 1)], now: 31)
+        XCTAssertEqual(r.slots, ["a", "e"])
+    }
+
+    func testClearlyBiggerNewcomerTakesWeakestSlot() {
+        var r = StableRanking(capacity: 3, holdSeconds: 30, minTenure: 5, replaceFactor: 1.5)
+        r.update([c("a", 10), c("b", 5), c("c", 4)], now: 0)
+        // Not clearly bigger than c (4 × 1.5 = 6): no change.
+        r.update([c("a", 10), c("b", 5), c("c", 4), c("x", 5.5)], now: 6)
+        XCTAssertEqual(r.slots, ["a", "b", "c"])
+        // Much bigger: x replaces c in place.
+        r.update([c("a", 10), c("b", 5), c("c", 4), c("x", 50)], now: 7)
+        XCTAssertEqual(r.slots, ["a", "b", "x"])
+        // x is new, so it keeps its slot even when it drops (min tenure). The much bigger c takes the
+        // weakest older slot (b) instead, in place.
+        r.update([c("a", 10), c("b", 5), c("c", 900), c("x", 1)], now: 8)
+        XCTAssertEqual(r.slots, ["a", "c", "x"])
+    }
+
+    func testHeatLevels() {
+        XCTAssertEqual(Heat.levels([10, 5, 0]), [1, 0.5, 0])
+        XCTAssertEqual(Heat.levels([3, 3]), [1, 1])
+        XCTAssertEqual(Heat.levels([0, 0]), [0, 0])
+        XCTAssertEqual(Heat.levels([]), [])
+    }
+
+    func testPresenterUsesRankingHeatAndFixedSlots() {
+        var s = LiveState()
+        s.processes = ProcessesSnapshot(processes: [
+            ProcessStat(pid: 1, name: "Safari", cpu: 10, memory: 1e9, readBps: 0, writeBps: 0),
+            ProcessStat(pid: 2, name: "Safari", cpu: 5, memory: 1e9, readBps: 0, writeBps: 0),
+            ProcessStat(pid: 3, name: "Mail", cpu: 40, memory: 1e8, readBps: 0, writeBps: 0),
+            ProcessStat(pid: 4, name: "Notes", cpu: 1, memory: 1e8, readBps: 0, writeBps: 0),
+        ], otherCPU: 0)
+        let item = AppConfig.default.item(id: "cpu")!
+        let p = BreakdownPresenter(item: item, state: s, units: .base1000, history: HistoryStore(), now: 0)
+        // Without a ranking: biggest first, same-name processes merged.
+        let first = p.model(.cpuProcesses)
+        guard case .list(let rows) = first.content else { return XCTFail("expected list") }
+        XCTAssertEqual(rows.map(\.name), ["Mail", "Safari", "Notes"])
+        XCTAssertEqual(rows[1].count, 2)
+        XCTAssertEqual(rows[1].value, "15.0%")
+        XCTAssertEqual(rows.map(\.heat), [1, Optional((15.0 - 1) / 39), 0])
+        XCTAssertEqual(first.fixedRows, 8)
+
+        // With a ranking, the order stays when the values change.
+        var ranking = StableRanking(capacity: 8)
+        ranking.update(p.candidates(.cpuProcesses)!, now: 0)
+        s.processes!.processes[2].cpu = 0.5   // Mail calms down
+        s.processes!.processes[3].cpu = 70    // Notes gets busy
+        let q = BreakdownPresenter(item: item, state: s, units: .base1000, history: HistoryStore(), now: 1,
+                                   rankings: [.cpuProcesses: ranking])
+        guard case .list(let later) = q.model(.cpuProcesses).content else { return XCTFail("expected list") }
+        XCTAssertEqual(later.map(\.name), ["Mail", "Safari", "Notes"])
+        XCTAssertEqual(later.last?.heat, 1)
+        XCTAssertEqual(later.first?.heat, 0)
+    }
+
+    func testNetworkConfigDefaultsAndSnapping() throws {
+        let d = AppConfig.default.network
+        XCTAssertTrue(d.detectHighActivity)
+        XCTAssertEqual(d.highActivityMB, 10)
+        XCTAssertEqual(d.highActivitySeconds, 20)
+        XCTAssertEqual(d.keepTrackingSeconds, 120)
+        XCTAssertEqual(d.normalFactor, 3)
+        let json = #"{"network": {"highActivityMB": 7, "highActivitySeconds": 60, "detectHighActivity": false}}"#
+        let c = try JSONDecoder().decode(AppConfig.self, from: Data(json.utf8))
+        XCTAssertEqual(c.network.highActivityMB, 10)
+        XCTAssertEqual(c.network.highActivitySeconds, 60)
+        XCTAssertFalse(c.network.detectHighActivity)
+    }
+}
+
+final class NetActivityTests: XCTestCase {
+    func testDetectorStartsAboveThresholdAndEndsBelowHalf() {
+        var d = HighActivityDetector(thresholdBytes: 10_000_000, windowSeconds: 20, normalFactor: 3)
+        var changes: [(Double, HighActivityDetector.Change)] = []
+        // 100 KB/s background, then 1 MB/s from t = 10.
+        for t in 0..<40 {
+            if let c = d.add(rate: t < 10 ? 100_000 : 1_000_000, at: Double(t)) { changes.append((Double(t), c)) }
+        }
+        // The window 0...19 holds 1 MB + 10 MB: more than 10 MB at t = 19.
+        guard let (at, first) = changes.first, case .started(let since) = first else { return XCTFail("expected a start") }
+        XCTAssertEqual(at, 19)
+        XCTAssertEqual(since, 10, "the rise starts with the first sample above the background")
+        XCTAssertTrue(d.isHigh)
+        // Traffic stops: the event ends once the window rate is below half the start level.
+        for t in 40..<70 {
+            if let c = d.add(rate: 0, at: Double(t)) { changes.append((Double(t), c)) }
+        }
+        XCTAssertEqual(changes.count, 2)
+        XCTAssertEqual(changes.last?.1, .ended)
+        XCTAssertFalse(d.isHigh)
+    }
+
+    func testDetectorLearnsNormalTraffic() {
+        var d = HighActivityDetector(thresholdBytes: 10_000_000, windowSeconds: 20, normalFactor: 3)
+        var starts = 0, ends = 0
+        var t = 0.0
+        func run(_ rate: Double, seconds: Int) {
+            for _ in 0..<seconds {
+                switch d.add(rate: rate, at: t) {
+                case .started?: starts += 1
+                case .ended?: ends += 1
+                case nil: break
+                }
+                t += 1
+            }
+        }
+        // A steady 1 MB/s stream from launch is high at first, then becomes normal after about half an hour.
+        run(1_000_000, seconds: 3600)
+        XCTAssertEqual(starts, 1)
+        XCTAssertEqual(ends, 1)
+        XCTAssertGreaterThan(d.normalRate, 900_000)
+        // Twice the normal rate is not unusual enough (needs 3×).
+        run(2_000_000, seconds: 60)
+        XCTAssertEqual(starts, 1)
+        // Four times the normal rate is.
+        run(4_000_000, seconds: 30)
+        XCTAssertEqual(starts, 2)
+        XCTAssertTrue(d.isHigh)
+
+        // With the normal check off, the fixed threshold alone decides.
+        var fixed = HighActivityDetector(thresholdBytes: 10_000_000, windowSeconds: 20, normalFactor: 0)
+        var high = false
+        for i in 0..<4000 { _ = fixed.add(rate: 1_000_000, at: Double(i)); high = fixed.isHigh }
+        XCTAssertTrue(high)
+    }
+
+    func testTrackerRecordsEventAndHeavyApp() {
+        var tr = NetActivityTracker(detector: HighActivityDetector(thresholdBytes: 10_000_000, windowSeconds: 20, normalFactor: 3))
+        var t = 0.0
+        for _ in 0..<5 { tr.recordTotal(rate: 10_000, at: t); t += 1 }
+        XCTAssertNil(tr.currentEvent)
+        // A download at 2 MB/s starts; high activity after about 5 s.
+        for _ in 0..<10 {
+            tr.recordTotal(rate: 2_000_000, at: t)
+            if tr.currentEvent != nil {
+                tr.recordApps([NetAppStat(name: "Dropbox", downBps: 1_900_000, upBps: 0),
+                               NetAppStat(name: "Mail", downBps: 50_000, upBps: 10_000)], at: t)
+            }
+            t += 1
+        }
+        guard let e = tr.currentEvent else { return XCTFail("expected an ongoing event") }
+        XCTAssertEqual(e.startedAt, 5)
+        XCTAssertEqual(e.topApps.first?.name, "Dropbox")
+        XCTAssertEqual(e.firstHeavyApp?.name, "Dropbox")
+        XCTAssertNil(e.apps.first { $0.name == "Mail" }?.heavyFrom)
+        XCTAssertEqual(tr.records.map(\.name), ["Dropbox", "Mail"])
+        XCTAssertNotNil(tr.apps["Dropbox"]?.firstHeavyAt)
+        // Quiet again: the event ends.
+        for _ in 0..<30 { tr.recordTotal(rate: 0, at: t); t += 1 }
+        XCTAssertNil(tr.currentEvent)
+        XCTAssertNotNil(tr.events.last?.endedAt)
+        XCTAssertEqual(tr.events.count, 1)
+    }
+
+    func testTrackerKeepsFirstSeenOrderAndIdlesMissingApps() {
+        var tr = NetActivityTracker()
+        tr.recordApps([NetAppStat(name: "B", downBps: 5, upBps: 0)], at: 0)
+        tr.recordApps([NetAppStat(name: "A", downBps: 9, upBps: 0), NetAppStat(name: "B", downBps: 1, upBps: 0)], at: 1)
+        tr.recordApps([NetAppStat(name: "A", downBps: 9, upBps: 0)], at: 2)
+        XCTAssertEqual(tr.records.map(\.name), ["B", "A"])
+        XCTAssertEqual(tr.apps["B"]?.rate, 0)
+        XCTAssertEqual(tr.apps["B"]?.total, 6)
+        XCTAssertEqual(tr.apps["B"]?.samples.count, 3)
+        // Quiet for more than an hour: forgotten.
+        tr.recordApps([NetAppStat(name: "A", downBps: 1, upBps: 0)], at: 3700)
+        XCTAssertEqual(tr.records.map(\.name), ["A"])
+    }
+
+    func testDownsampleKeepsSpikes() {
+        let pts = (0..<1000).map { NetPoint(t: Double($0), down: $0 == 500 ? 9e6 : 1, up: 0) }
+        let small = NetPoint.downsample(pts, maxPoints: 300)
+        XCTAssertLessThanOrEqual(small.count, 300)
+        XCTAssertEqual(small.map(\.down).max(), 9e6)
+        XCTAssertEqual(small.last?.t, 999)
+    }
+
+    func testRestoredOngoingEventIsClosed() throws {
+        var e = NetActivityEvent(startedAt: 1, detectedAt: 5, bytes: 1e7)
+        e.peakAt = 9
+        e.lastSeenAt = 12
+        let data = try JSONEncoder().encode([e])
+        var tr = NetActivityTracker()
+        tr.restore(events: try JSONDecoder().decode([NetActivityEvent].self, from: data))
+        XCTAssertEqual(tr.events.first?.endedAt, 12)
+        XCTAssertNil(tr.currentEvent)
+    }
+}
+
+final class PublicIPTests: XCTestCase {
+    func testParsesServiceAnswers() {
+        let trace = "fl=123\nh=1.1.1.1\nip=203.0.113.7\nts=1700000000.1\nvisit_scheme=https\n"
+        XCTAssertEqual(PublicIP.parseTrace(trace), "203.0.113.7")
+        XCTAssertEqual(PublicIP.parseTrace("ip=2001:db8::1\n"), "2001:db8::1")
+        XCTAssertNil(PublicIP.parseTrace("ip=<html>\n"))
+        XCTAssertEqual(PublicIP.parsePlain(" 198.51.100.4\n"), "198.51.100.4")
+        XCTAssertNil(PublicIP.parsePlain("<html>Too many requests</html>"))
+        XCTAssertNil(PublicIP.parsePlain("256.1.1.1"))
+        XCTAssertNil(PublicIP.parsePlain("1.2.3"))
+        XCTAssertNil(PublicIP.parsePlain(""))
+    }
+
+    func testPanelTextFollowsSetting() throws {
+        var s = LiveState()
+        let item = AppConfig.default.item(id: "net")!
+        XCTAssertEqual(AppConfig.default.network.publicIP, .onRequest)
+        s.publicIP.address = "203.0.113.7"
+        s.publicIP.source = "Cloudflare (1.1.1.1)"
+        let on = BreakdownPresenter(item: item, state: s, units: .base1000, history: HistoryStore(), now: 0).model(.publicIP)
+        guard case .keyValue(let kv) = on.content else { return XCTFail("expected key-value") }
+        XCTAssertEqual(kv.first { $0.key == "Public" }?.value, "203.0.113.7")
+        XCTAssertEqual(on.action, .refreshPublicIP)
+        s.publicIP.enabled = false
+        let off = BreakdownPresenter(item: item, state: s, units: .base1000, history: HistoryStore(), now: 0).model(.publicIP)
+        guard case .keyValue(let kv2) = off.content else { return XCTFail("expected key-value") }
+        XCTAssertEqual(kv2.first { $0.key == "Public" }?.value, "off")
+        XCTAssertNil(off.action)
+        let json = #"{"network": {"publicIP": "off"}}"#
+        XCTAssertEqual(try JSONDecoder().decode(AppConfig.self, from: Data(json.utf8)).network.publicIP, .off)
+    }
+}
+
+final class PublicIPPathTests: XCTestCase {
+    func testHTTPBody() {
+        let plain = Data("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 13\r\n\r\n198.51.100.4\n".utf8)
+        XCTAssertEqual(PublicIP.httpBody(plain).flatMap(PublicIP.parsePlain), "198.51.100.4")
+        let chunked = Data("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n6\r\nip=203\r\n9\r\n.0.113.7\n\r\n0\r\n\r\n".utf8)
+        XCTAssertEqual(PublicIP.httpBody(chunked), "ip=203.0.113.7\n")
+        XCTAssertEqual(PublicIP.httpBody(chunked).flatMap(PublicIP.parseTrace), "203.0.113.7")
+        XCTAssertNil(PublicIP.httpBody(Data("HTTP/1.1 403 Forbidden\r\n\r\nno".utf8)))
+        XCTAssertNil(PublicIP.httpBody(Data("garbage".utf8)))
+    }
+
+    func testPathLabelsAndPanel() {
+        var s = LiveState()
+        s.network = NetworkSnapshot(interfaces: [
+            InterfaceStat(bsdName: "en0", displayName: "Wi-Fi", ipv4: "192.168.1.2", downBps: 0, upBps: 0,
+                          linkBitsPerSecond: 0, totalIn: 0, totalOut: 0),
+            InterfaceStat(bsdName: "utun4", displayName: "utun4", ipv4: "10.8.0.2", downBps: 0, upBps: 0,
+                          linkBitsPerSecond: 0, totalIn: 0, totalOut: 0, isTunnel: true)])
+        XCTAssertEqual(PublicIP.label(for: "en0", network: s.network), "Wi-Fi (en0)")
+        XCTAssertEqual(PublicIP.label(for: "utun4", network: s.network), "VPN (utun4)")
+        s.publicIP.address = "198.51.100.9"
+        s.publicIP.paths = [PublicIPPath(interface: "en0", address: "203.0.113.7", failed: false),
+                            PublicIPPath(interface: "utun4", address: "198.51.100.9", failed: false)]
+        let m = BreakdownPresenter(item: AppConfig.default.item(id: "net")!, state: s, units: .base1000,
+                                   history: HistoryStore(), now: 0).model(.publicIP)
+        guard case .keyValue(let kv) = m.content else { return XCTFail("expected key-value") }
+        XCTAssertEqual(kv.map(\.key), ["Local", "Public (default)", "Via Wi-Fi (en0)", "Via VPN (utun4)"])
+        XCTAssertEqual(kv[2].value, "203.0.113.7")
+    }
+}

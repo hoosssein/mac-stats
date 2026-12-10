@@ -329,7 +329,8 @@ public struct ItemPresenter: Sendable {
             DetailRow(id: "ifs", label: "Interfaces", value: active.map { "\($0) active" }, breakdown: .interfaces, separatorBefore: true),
             DetailRow(id: "apps", label: "Top apps", value: topApp, breakdown: .netApps),
             DetailRow(id: "totals", label: "Totals today", value: state.network.map { "↓ " + fmt.bytes($0.todayIn) }, breakdown: .netTotals),
-            DetailRow(id: "ip", label: "Public IP", value: "off", breakdown: .publicIP),
+            DetailRow(id: "ip", label: "Public IP",
+                      value: state.publicIP.enabled ? (state.publicIP.address ?? "on request") : "off", breakdown: .publicIP),
         ]
     }
 

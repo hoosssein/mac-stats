@@ -101,7 +101,7 @@ Top to bottom:
 | --- | --- |
 | CPU | User · System · Idle · Per core › · Top processes › · Load average › · Temperature and clock › (add-on, explains it is not in v1) |
 | Memory | App memory · Wired · Compressed · Cached files · Memory pressure › · Top processes › · Swap › |
-| Network | Download · Upload · Interfaces › · Top apps › · Totals › · Public IP › (off; explains why) |
+| Network | Download · Upload · Interfaces › · Top apps › · Totals › · Public IP › (asked when opened; section 5.2) |
 | GPU | Device · Renderer · Tiler · Top apps › · GPU memory › |
 | Disk I/O | Read · Write · Per disk › · Top processes › · Operations › |
 | Disk usage | Used · Available · Purgeable (counted as free) · Volumes › · Largest folders › · Trend › |
@@ -109,11 +109,54 @@ Top to bottom:
 Breakdown panel types:
 
 - **List**: icon, name, optional sub line, small sparkline, value. Shows up to **Rows in breakdown panels** (5, 8, 12),
-  then `+ N more · change in item settings`.
+  then `+ N more · change in item settings`. Ranked lists follow section 5.1.
 - **Bars**: grouped horizontal bars (for example performance and efficiency cores, volumes). Bars over 65% are warning
   color, over 85% critical color.
 - **Key-value**: a small chart with scale numbers (when it has history) and key-value lines.
 - Optional note at the bottom (for example why data is experimental).
+
+### 5.1 Ranked lists: stable order and heat colors
+
+Applies to every "top" list: CPU, Memory and Disk I/O **Top processes**, Network and GPU **Top apps**,
+**Interfaces** and **Per disk**.
+
+- **Stable order.** When the panel opens, rows are sorted by the live value, highest first. After that a row keeps
+  its place. Rows never move up or down while you look at them.
+- **Free slots** are filled at the end, biggest first.
+- **Replacing a row** happens in place, never by moving other rows:
+  - a row that has had no traffic or load for **30 s** gives its slot to the biggest outside candidate;
+  - an outside candidate that is **1.5×** bigger than a row's peak of the last 30 s takes that row's slot;
+  - a row stays at least **5 s**, so two rows cannot swap back and forth.
+- A row whose app is gone keeps its slot until it is replaced. It is dimmed and shows `–`.
+- **Heat colors.** Each live number is colored from **green** (lowest value in the list right now) through yellow to
+  **red** (highest right now). The color follows the live value, not the history. So when values change, you can
+  follow the busiest app by its color, not by its position.
+- **One size.** The list always has **Rows in breakdown panels** slots (empty slots stay blank), and the
+  `+ N more` line is always there. The panel keeps one size while apps come and go.
+- Processes with the same name are one row, with the number of processes (`×3`).
+- Interfaces and disks: every one gets a slot, even when idle (there are few of them).
+- Network → Top apps has a button **Open Network Activity…** (section 12).
+
+### 5.2 Public IP
+
+The only part of Mac Stats that uses the internet.
+
+- **When**: only when the Public IP panel opens, or when you click **Check again**. Never in the background.
+  An answer is reused for 5 minutes, unless the local addresses change (a new network).
+- **Where**: HTTPS to Cloudflare's `https://1.1.1.1/cdn-cgi/trace`. If that fails, `https://api.ipify.org`.
+  The session keeps no cookies and no cache. The user agent is just `MacStats`.
+- **Setting** (Settings › Network › Public IP):
+  - **Default path only** (default): one request, the way every app goes out (through the VPN when one is on).
+  - **Each network path (also outside a VPN)**: also one request through each interface that has an IPv4
+    address (Wi-Fi, Ethernet, each VPN tunnel), using Network.framework's required interface. This shows, for
+    example, the VPN's exit address and the real address side by side. The request through Wi-Fi or Ethernet goes
+    around the VPN, so the service sees the real address. Settings says this in orange. An interface with no way out
+    (for example a VPN that blocks other traffic) shows `no way out`.
+  - **Off**: no requests; the panel says how to turn it on.
+- **Panel**: Local, Public (or Public (default) and one `Via Wi-Fi (en0)` / `Via VPN (utun4)` line per path),
+  Checked (time), From (the service that answered). A failed check keeps the last address, marked `(last known)`.
+- The menu row shows the address once known, `on request` before, or `off`.
+- The address is never logged.
 
 ## 6. Panel behavior
 
@@ -149,7 +192,7 @@ Breakdown panel types:
 
 ## 9. Settings window
 
-Tabs: **Items**, **Menu**, **General**, **History**. Opened by Item settings…, Settings…, or ⌘, while a panel is open.
+Tabs: **Items**, **Menu**, **General**, **Network**, **History**. Opened by Item settings…, Settings…, or ⌘, while a panel is open.
 It also opens without the menu bar: open the app again while it runs (double-click it in Finder, or open it from
 Spotlight or Launchpad), or run `open macstats://settings` (`macstats://settings/<item id>` selects that item).
 
@@ -161,14 +204,18 @@ Spotlight or Launchpad), or run `open macstats://settings` (`macstats://settings
   Both (which metrics and order hint; Reset to default).
 - **General**: Appearance · Chart values on hover · Menu bar charts · Open at login · On battery ·
   When the screen is locked · Units · Configuration Export… / Import….
-- **History**: Keep history for · Per-app history · Stored on disk (size and path) · Delete all history.
+- **Network**: Find high network activity · More than (MB) · In (seconds) · And compared with normal traffic ·
+  Keep tracking after menus close · Open Network Activity….
+- **History**: Keep history for · Per-app history · Stored on disk (size and path) · Delete all history
+  (also clears the network activity periods).
 
 ## 10. Refresh and sampling
 
 - Totals update every second (or the item's **Sample every**: 1, 2 or 5 s).
 - On battery, the **On battery** setting applies (default: every 2 s).
 - Per-app lists refresh every 2–5 s, and **only while a panel that needs them is open**.
-- `nettop` runs only while the Network → Top apps panel is open.
+- `nettop` (per-app network) follows section 12.1: while any menu or the Network Activity window is open, for
+  2 minutes after the menus close, and during high network activity.
 - Disk usage is sampled every 10 minutes (it changes slowly), and when a menu opens.
 - When the screen is locked, menu bar drawing pauses (setting). Sampling for history continues.
 - Menu-only items are still sampled, so their history is ready when a menu opens.
@@ -179,3 +226,63 @@ Spotlight or Launchpad), or run `open macstats://settings` (`macstats://settings
   `~/Library/Application Support/Mac Stats/instance.lock`, so another copy of the app, or the bare binary, counts too.
 - A second launch asks the running one to show Settings and quits at once.
 - The system releases the lock when the app ends, even after a crash, so a new launch always works.
+
+## 12. Network activity
+
+A separate window, like Activity Monitor but only for network. Open it from:
+
+- the Network item menu: **Network activity…** (footer);
+- Network → Top apps: **Open Network Activity…**;
+- Settings → Network: **Open…**;
+- `open macstats://network`.
+
+### 12.1 Per-app tracking
+
+Per-app rates come from `nettop` (about one sample every 1.3 s). Tracking runs:
+
+1. while any Mac Stats menu is open (it starts the moment a menu opens, so there is history to look at);
+2. while the Network Activity window is open (also when it is minimized);
+3. during high network activity (section 12.2);
+4. for **Keep tracking after menus close** (default 2 min) after the last menu closes.
+
+For each app Mac Stats keeps: live download and upload, total since first seen, peak rate and when, first seen,
+**heavy since** (the first time the app alone moved data at the high-activity rate, for example 10 MB / 20 s =
+500 KB/s), and the rate history of the last hour (about 3000 points). Apps quiet for 1 h are forgotten.
+App history is kept in memory only.
+
+### 12.2 High activity
+
+Mac Stats watches the total rate of all interfaces (no VPN tunnels) all the time. This is cheap: it uses the
+totals it already samples.
+
+- **Starts** when both are true:
+  - more than **10 MB** moved in the last **20 s** (both settings), and
+  - the 20 s average rate is at least **3×** the normal rate (setting; "Don't compare" turns this check off).
+- **Normal rate**: a slow moving average of the total rate (about 10 min). During high activity it moves slower
+  (about 30 min), so a long download stays one period. Steady traffic for about half an hour becomes the new normal.
+  This stops a constant stream, like video, from counting as high activity all the time.
+- **Ends** when the 20 s average falls below half of the start level.
+- The **start time** is the first sample in the window that rose above the background (1.5× normal, and at least a
+  fifth of the high-activity rate). It can be up to 20 s before the moment of detection.
+- When it starts, per-app tracking starts too (if it was not already running).
+
+Each period records: start, detection, end, data moved, peak rate and when, and per app: data moved during the
+period, peak rate, and **heavy from** (when that app first reached the high-activity rate). The app that reached it
+first is shown as **first heavy app**, the likely cause. The last 100 periods are saved in
+`~/Library/Application Support/Mac Stats/network-events.json` and survive restarts. A period that was still going
+on when the app quit is closed at its last sample.
+
+### 12.3 Window
+
+- Header: Apps / High activity tabs, live total ↓ and ↑, a high-activity banner while one is going on, why tracking
+  runs (or that it does not), and the detection rule with the current normal rate.
+- **Apps** tab: a table with App, Download, Upload, Total, Peak, Heavy since, First seen.
+  - Rows keep their order. Clicking a column header sorts **once**; live updates never move rows. New apps are added
+    at the end. **Sort by live usage** sorts once by the current rate. **Clear** forgets all apps.
+  - Download and upload numbers use the heat colors of section 5.1 (zero is gray).
+  - Below the table: the selected app's download and upload over 5 min, 15 min or 1 h. With nothing selected: all
+    traffic, from the Network item's history. Gaps (tracking was off) break the lines.
+- **High activity** tab: the periods, newest first (`NOW` badge on an ongoing one), with time, duration, data, peak and
+  first heavy app. Selecting one shows its apps (data, peak, heavy from) and all traffic from 1 min before to 1 min
+  after. **Clear…** removes all periods except an ongoing one.
+

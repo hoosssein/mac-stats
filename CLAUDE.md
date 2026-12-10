@@ -36,8 +36,13 @@ On Linux, build only the core: `swift build --target StatsCore` and `swift test`
 
 - Keep `StatsCore` pure: deterministic, testable, no I/O except `ConfigStore` file reads and writes.
 - Collectors never throw to the UI. On failure they return `nil` and the UI shows "Not available on this Mac".
-- Experimental sources (`nettop`, per-app GPU) run only while their panel is open.
-- No App Sandbox. No network calls (Public IP is not implemented).
+- Per-app GPU runs only while its panel is open. `nettop` runs only while per-app network tracking is on
+  (`docs/kb/product-spec.md` section 12.1): menus or the Network Activity window open, a short time after, or high activity.
+- Ranked "top" lists keep a stable order and color live numbers green → red (`docs/kb/product-spec.md` section 5.1).
+  Never re-sort them on every refresh.
+- No App Sandbox. The only network request is the Public IP lookup (`docs/kb/product-spec.md` section 5.2): HTTPS to
+  Cloudflare 1.1.1.1 (ipify as backup), only when the Public IP panel opens or "Check again" is clicked, and never when
+  the setting is Off. Add no other network calls. Never log the address.
 - Use base-1000 units unless the user setting says otherwise.
 - Write user-facing text in short, plain sentences. Match the wording in the wireframe.
 

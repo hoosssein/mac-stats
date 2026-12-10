@@ -45,25 +45,23 @@ struct BreakdownView: View {
 
             switch m.content {
             case .list(let rows):
-                ForEach(rows) { row in
-                    HStack(spacing: 8) {
-                        InitialIcon(name: row.name)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(row.name).lineLimit(1).truncationMode(.middle)
-                            if let sub = row.sub {
-                                Text(sub).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
-                            }
+                if m.fixedRows > 0 {
+                    // A fixed number of slots: the panel keeps one size while rows come and go.
+                    let height = m.twoLineRows ? Theme.listRowHeightTwoLines : Theme.listRowHeight
+                    VStack(spacing: 0) {
+                        ForEach(rows) { row in listRow(row, item).frame(height: height) }
+                        ForEach(rows.count..<max(rows.count, m.fixedRows), id: \.self) { _ in
+                            Color.clear.frame(height: height)
                         }
-                        Spacer(minLength: 4)
-                        if row.sparkKey != nil {
-                            Sparkline(values: model.appSpark(row.sparkKey), color: item.color.color)
-                                .frame(width: 40, height: 14)
-                        }
-                        Text(row.value).font(Theme.mono).monospacedDigit().lineLimit(1)
                     }
-                    .font(.system(size: 12.5))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .overlay(alignment: .topLeading) {
+                        if rows.isEmpty, let empty = m.emptyText {
+                            Text(empty).font(.system(size: 12)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 8).padding(.vertical, 6)
+                        }
+                    }
+                } else {
+                    ForEach(rows) { row in listRow(row, item).padding(.vertical, 4) }
                 }
             case .bars(let groups):
                 ForEach(groups) { g in
@@ -108,17 +106,27 @@ struct BreakdownView: View {
                 .padding(.vertical, 4)
             }
 
-            if m.moreCount > 0 {
+            if m.fixedRows > 0 {
+                // Always there, so the panel does not grow when the count appears.
+                Text(m.moreCount > 0 ? "+ \(m.moreCount) more · change in item settings" : " ")
+                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 8).padding(.top, 4)
+            } else if m.moreCount > 0 {
                 Text("+ \(m.moreCount) more · change in item settings")
                     .font(.system(size: 10.5)).foregroundStyle(.secondary)
                     .padding(.horizontal, 8).padding(.top, 4)
             }
-            if let empty = m.emptyText, isEmpty(m.content) {
+            if let empty = m.emptyText, isEmpty(m.content), m.fixedRows == 0 {
                 Text(empty).font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.vertical, 6)
             }
             if let action = m.action {
-                Button(action == .scanFolders ? "Scan now" : "Cancel scan") {
-                    if action == .scanFolders { model.startFolderScan() } else { model.cancelFolderScan() }
+                Button(actionTitle(action)) {
+                    switch action {
+                    case .scanFolders: model.startFolderScan()
+                    case .cancelScan: model.cancelFolderScan()
+                    case .openNetworkWindow: model.openNetworkWindow?()
+                    case .refreshPublicIP: model.refreshPublicIP(force: true)
+                    }
                 }
                 .controlSize(.small)
                 .padding(.horizontal, 8)
@@ -134,6 +142,47 @@ struct BreakdownView: View {
                     .padding(.top, 6)
             }
         }
+    }
+
+    private func actionTitle(_ a: BreakdownAction) -> String {
+        switch a {
+        case .scanFolders: return "Scan now"
+        case .cancelScan: return "Cancel scan"
+        case .openNetworkWindow: return "Open Network Activity…"
+        case .refreshPublicIP: return "Check again"
+        }
+    }
+
+    /// One list row. The value is colored by its live heat (green = lowest shown, red = highest shown);
+    /// a row with no live value keeps its place but is dimmed.
+    private func listRow(_ row: ListRow, _ item: ItemConfig) -> some View {
+        HStack(spacing: 8) {
+            InitialIcon(name: row.name)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 4) {
+                    Text(row.name).lineLimit(1).truncationMode(.middle)
+                    if row.count > 1 {
+                        Text("×\(row.count)").font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize()
+                    }
+                }
+                if let sub = row.sub {
+                    Text(sub).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            if row.sparkKey != nil {
+                Sparkline(values: model.appSpark(row.sparkKey), color: item.color.color)
+                    .frame(width: 40, height: 14)
+            }
+            Text(row.value)
+                .font(Theme.mono.weight(row.heat == nil ? .regular : .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .foregroundStyle(row.heat.map(Theme.heat) ?? Color.primary)
+        }
+        .font(.system(size: 12.5))
+        .opacity(row.idle ? 0.45 : 1)
+        .padding(.horizontal, 8)
     }
 
     private func isEmpty(_ c: BreakdownModel.Content) -> Bool {

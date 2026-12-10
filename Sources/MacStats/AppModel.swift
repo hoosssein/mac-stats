@@ -30,6 +30,13 @@ final class AppModel {
     var screenLocked = false
     /// Breakdown panels that are open right now (set by the panel controller).
     private(set) var openBreakdowns: Set<BreakdownKind> = []
+    /// Stable row order of the open ranked lists (docs/kb/product-spec.md section 5.1).
+    private(set) var rankings: [BreakdownKind: StableRanking] = [:]
+    /// Per-app network history and high activity events (docs/kb/product-spec.md section 12).
+    private(set) var netTracker = NetActivityTracker()
+    /// Why per-app network tracking runs right now. Nil = it does not run.
+    private(set) var netTrackingReason: String?
+    private(set) var networkWindowOpen = false
 
     @ObservationIgnored private let store = ConfigStore()
     @ObservationIgnored private let sampler = Sampler()
@@ -49,6 +56,17 @@ final class AppModel {
     @ObservationIgnored private var configCheckedAt: Double = 0
     @ObservationIgnored private var onBattery = false
     @ObservationIgnored private var batteryCheckedAt: Double = 0
+    @ObservationIgnored private var openBreakdownItems: [BreakdownKind: String] = [:]
+    @ObservationIgnored private var menusOpen = false
+    @ObservationIgnored private var menusClosedAt: Double?
+    @ObservationIgnored private var lastNetAppsAt: Double?
+    @ObservationIgnored private let eventStore = NetEventStore()
+    @ObservationIgnored private let publicIPLookup = PublicIPLookup()
+    /// The local addresses when the public IP was last asked; a change means a new network.
+    @ObservationIgnored private var publicIPLocalKey: String?
+    @ObservationIgnored private var eventsDirty = false
+    /// Opens the Network Activity window (set by the app delegate).
+    @ObservationIgnored var openNetworkWindow: (() -> Void)?
     /// Called after every config change with the old and new config.
     @ObservationIgnored var onConfigChange: ((AppConfig, AppConfig) -> Void)?
     /// Called after each sampling round.
@@ -60,6 +78,10 @@ final class AppModel {
         config = c
         history = HistoryStore(keepDays: c.history.keepDays)
         configFileDate = store.modificationDate
+        netTracker.detector.configure(thresholdBytes: c.network.thresholdBytes,
+                                      windowSeconds: Double(c.network.highActivitySeconds),
+                                      normalFactor: Double(c.network.normalFactor))
+        live.publicIP.enabled = c.network.publicIP != .off
     }
 
     // MARK: Config
@@ -80,6 +102,17 @@ final class AppModel {
         if next.history.keepDays != old.history.keepDays { history.setKeepDays(next.history.keepDays) }
         if next.history.perAppHistory != old.history.perAppHistory { sparks.removeAll() }
         if next.general.openAtLogin != old.general.openAtLogin { applyLoginItem() }
+        if next.network != old.network {
+            netTracker.detector.configure(thresholdBytes: next.network.thresholdBytes,
+                                          windowSeconds: Double(next.network.highActivitySeconds),
+                                          normalFactor: Double(next.network.normalFactor))
+            updateNetTracking()
+        }
+        if next.network.publicIP != old.network.publicIP {
+            live.publicIP = PublicIPState()
+            live.publicIP.enabled = next.network.publicIP != .off
+            if live.publicIP.enabled, openBreakdowns.contains(.publicIP) { refreshPublicIP(force: true) }
+        }
         if save { scheduleSave() }
         onConfigChange?(old, next)
     }
@@ -165,7 +198,7 @@ final class AppModel {
     func breakdown(_ item: ItemConfig, _ kind: BreakdownKind) -> BreakdownModel {
         let interval = kind.needsProcesses ? 2.0 : Double(item.sampleSeconds)
         return BreakdownPresenter(item: item, state: live, units: units, history: history, now: now,
-                                  folders: folderScan, sampleSeconds: interval).model(kind)
+                                  folders: folderScan, sampleSeconds: interval, rankings: rankings).model(kind)
     }
 
     func chartSeries(_ item: ItemConfig, range: ChartRange) -> [ChartSeries] {
@@ -188,40 +221,192 @@ final class AppModel {
 
     // MARK: Panels
 
-    func setOpenBreakdowns(_ kinds: Set<BreakdownKind>) {
+    /// The open breakdown panels and the item each one belongs to.
+    func setOpenBreakdowns(_ items: [BreakdownKind: String]) {
+        openBreakdownItems = items
+        // A list that closes starts fresh (sorted by value) the next time it opens.
+        for kind in rankings.keys where items[kind] == nil { rankings[kind] = nil }
+        let kinds = Set(items.keys)
         guard kinds != openBreakdowns else { return }
+        if kinds.contains(.publicIP), !openBreakdowns.contains(.publicIP) { refreshPublicIP(force: false) }
         openBreakdowns = kinds
-        if kinds.contains(.netApps) {
-            if netTopTask == nil {
-                netTopTask = Task { [weak self] in
-                    while !Task.isCancelled {
-                        guard let netTop = self?.netTop else { return }
-                        let apps = await netTop.sample()
-                        guard !Task.isCancelled, let self else { return }
-                        if let apps {
-                            self.live.netAppsAvailable = true
-                            self.live.netApps = apps
-                            self.recordSparks("net", Dictionary(apps.map { ($0.name, $0.downBps + $0.upBps) }, uniquingKeysWith: +))
-                        } else {
-                            // nettop failed: say so, and wait before trying again.
-                            self.live.netAppsAvailable = false
-                            self.live.netApps = []
-                        }
-                        try? await Task.sleep(for: .seconds(apps == nil ? 3 : 1))
-                    }
-                }
-            }
-        } else {
-            netTopTask?.cancel()
-            netTopTask = nil
-            live.netApps = nil
-            live.netAppsAvailable = true
-        }
         if !kinds.contains(.gpuApps) { live.gpuApps = nil }
+        updateRankings(now: Date().timeIntervalSince1970)
     }
 
-    /// A menu opened: refresh disk usage on the next round.
-    func panelOpened() { forceDiskUsage = true }
+    /// A menu opened: refresh disk usage on the next round and start per-app network tracking.
+    func panelOpened() {
+        forceDiskUsage = true
+        menusOpen = true
+        menusClosedAt = nil
+        updateNetTracking()
+    }
+
+    /// All menus closed: tracking goes on for the "keep tracking" time.
+    func panelsClosed() {
+        guard menusOpen else { return }
+        menusOpen = false
+        menusClosedAt = Date().timeIntervalSince1970
+        updateNetTracking()
+    }
+
+    func setNetworkWindowOpen(_ open: Bool) {
+        guard open != networkWindowOpen else { return }
+        networkWindowOpen = open
+        updateNetTracking()
+    }
+
+    /// Feeds the live values of each open ranked list into its stable ranking.
+    private func updateRankings(now t: Double) {
+        for (kind, itemID) in openBreakdownItems where BreakdownPresenter.rankedKinds.contains(kind) {
+            guard let item = config.item(id: itemID) else { continue }
+            let p = BreakdownPresenter(item: item, state: live, units: units, history: history, now: t)
+            guard let list = p.candidates(kind) else { continue }
+            var r = rankings[kind] ?? StableRanking(capacity: item.breakdownRows)
+            r.update(list, now: t, capacity: item.breakdownRows, joinAbove: BreakdownPresenter.joinAbove(kind))
+            rankings[kind] = r
+        }
+    }
+
+    // MARK: Network tracking (docs/kb/product-spec.md section 12.1)
+
+    /// Per-app tracking (nettop) runs while a menu or the Network Activity window is open, for the
+    /// "keep tracking" time after the menus close, and during high network activity.
+    private func updateNetTracking() {
+        let t = Date().timeIntervalSince1970
+        let keep = Double(config.network.keepTrackingSeconds)
+        var reason: String?
+        if networkWindowOpen {
+            reason = "the Network Activity window is open"
+        } else if menusOpen {
+            reason = "a Mac Stats menu is open"
+        } else if netTracker.currentEvent != nil {
+            reason = "high network activity"
+        } else if let closed = menusClosedAt, t - closed < keep {
+            reason = "a menu was open in the last \(TimeLabels.duration(keep))"
+        }
+        if reason != netTrackingReason { netTrackingReason = reason }
+        if reason != nil { startNetTop(at: t) } else { stopNetTop() }
+    }
+
+    private func startNetTop(at t: Double) {
+        guard netTopTask == nil else { return }
+        netTracker.startTracking(at: t)
+        Log.sampling.notice("per-app network tracking started")
+        netTopTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let netTop = self?.netTop else { return }
+                let apps = await netTop.sample()
+                guard !Task.isCancelled, let self else { return }
+                self.applyNetApps(apps)
+                // nettop itself takes about a second; a short pause keeps the samples close together.
+                try? await Task.sleep(for: .seconds(apps == nil ? 3 : 0.3))
+            }
+        }
+    }
+
+    private func stopNetTop() {
+        guard let task = netTopTask else { return }
+        task.cancel()
+        netTopTask = nil
+        netTracker.stopTracking()
+        live.netApps = nil
+        live.netAppsAvailable = true
+        lastNetAppsAt = nil
+        Log.sampling.notice("per-app network tracking stopped")
+    }
+
+    private func applyNetApps(_ apps: [NetAppStat]?) {
+        let t = Date().timeIntervalSince1970
+        guard let apps else {
+            // nettop failed: say so, and wait before trying again.
+            live.netAppsAvailable = false
+            live.netApps = []
+            lastNetAppsAt = nil
+            return
+        }
+        live.netAppsAvailable = true
+        live.netApps = apps
+        // Each nettop run measures one second; totals use the time since the last run.
+        let interval = lastNetAppsAt.map { min(5, max(1, t - $0)) } ?? 1
+        lastNetAppsAt = t
+        netTracker.recordApps(apps, at: t, interval: interval)
+        if netTracker.currentEvent != nil { eventsDirty = true }
+        recordSparks("net", Dictionary(apps.map { ($0.name, $0.downBps + $0.upBps) }, uniquingKeysWith: +))
+        updateRankings(now: t)
+    }
+
+    /// Feeds the total network rate (no VPN tunnels) into the high activity detector.
+    private func detectHighActivity(_ n: NetworkSnapshot, at t: Double) {
+        guard config.network.detectHighActivity else { return }
+        let r = n.rates(target: nil)
+        guard let change = netTracker.recordTotal(rate: r.down + r.up, at: t) else { return }
+        switch change {
+        case .started:
+            let mb = Int(netTracker.detector.windowBytes / 1e6)
+            Log.sampling.notice("high network activity started: \(mb) MB in the window")
+        case .ended:
+            Log.sampling.notice("high network activity ended")
+        }
+        eventsDirty = true
+        saveEvents()
+        updateNetTracking()
+    }
+
+    private func saveEvents() {
+        guard eventsDirty else { return }
+        eventsDirty = false
+        let events = netTracker.events
+        let store = eventStore
+        Task { await store.save(events) }
+    }
+
+    func clearNetworkApps() { netTracker.clearApps() }
+
+    // MARK: Public IP (docs/kb/product-spec.md section 5.2)
+
+    /// Asks the public IP service, unless a fresh answer for the same local network is known (`force` asks anyway).
+    func refreshPublicIP(force: Bool) {
+        guard config.network.publicIP != .off, !live.publicIP.isLooking else { return }
+        let t = Date().timeIntervalSince1970
+        let localKey = (live.network?.interfaces.compactMap(\.ipv4) ?? []).sorted().joined(separator: ",")
+        if !force, !live.publicIP.failed, live.publicIP.address != nil, localKey == publicIPLocalKey,
+           let at = live.publicIP.checkedAt, t - at < PublicIP.cacheSeconds { return }
+        publicIPLocalKey = localKey
+        live.publicIP.isLooking = true
+        let lookup = publicIPLookup
+        // "Each network path": every interface with an IPv4 address (Wi-Fi, Ethernet, VPN tunnels).
+        let pathNames = config.network.publicIP == .eachPath
+            ? (live.network?.interfaces.filter { $0.ipv4 != nil }.map(\.bsdName) ?? []) : []
+        if pathNames.isEmpty { live.publicIP.paths = [] }
+        Task { [weak self] in
+            async let paths = lookup.lookupPaths(pathNames)
+            let result = await lookup.lookup()
+            let perPath = await paths
+            guard let self else { return }
+            self.live.publicIP.isLooking = false
+            self.live.publicIP.paths = self.config.network.publicIP == .eachPath ? perPath : []
+            self.live.publicIP.checkedAt = Date().timeIntervalSince1970
+            if let result, self.config.network.publicIP != .off {
+                self.live.publicIP.address = result.address
+                self.live.publicIP.source = result.source
+                self.live.publicIP.failed = false
+                // The address itself is personal data and is never logged.
+                Log.sampling.notice("public IP lookup answered by \(result.source, privacy: .public)")
+            } else {
+                self.live.publicIP.failed = true
+                Log.sampling.error("public IP lookup failed")
+            }
+        }
+    }
+
+    func clearNetworkEvents() {
+        netTracker.clearEvents()
+        eventsDirty = true
+        saveEvents()
+    }
+
+    var eventsFileURL: URL { eventStore.url }
 
     func startFolderScan() {
         guard !folderScan.isRunning else { return }
@@ -271,6 +456,8 @@ final class AppModel {
         }
         historyFileSize = await database.fileSize()
         Log.history.notice("loaded \(rows.count) saved history buckets for \(grouped.count) series")
+        netTracker.restore(events: await eventStore.load())
+        Log.history.notice("loaded \(self.netTracker.events.count) network activity events")
     }
 
     private func makeRequest() -> Sampler.Request {
@@ -282,6 +469,8 @@ final class AppModel {
             intervals[item.kind] = min(intervals[item.kind] ?? .infinity, Double(s))
         }
         if intervals[.diskUsage] != nil { intervals[.diskUsage] = 600 }
+        // High activity detection needs the network totals even without a Network item.
+        if config.network.detectHighActivity, intervals[.network] == nil { intervals[.network] = 2 }
         // CPU totals are needed to compute "System and other users".
         let processPanel = openBreakdowns.contains { $0.needsProcesses }
         let processInterval: Double? = processPanel ? 2 : (config.history.perAppHistory == .off ? nil : 5)
@@ -328,6 +517,9 @@ final class AppModel {
             recordSparks("dsk", Dictionary(d.disks.map { ($0.name, $0.readBps + $0.writeBps) }, uniquingKeysWith: +))
         }
         live.time = r.time
+        if let n = r.network { detectHighActivity(n, at: r.time) }
+        updateRankings(now: r.time)
+        updateNetTracking()
 
         let kinds = r.sampledKinds
         var values: [String: Double] = [:]
@@ -353,6 +545,7 @@ final class AppModel {
     private func saveHistoryIfDue() {
         guard now - lastHistorySave >= 30 else { return }
         lastHistorySave = now
+        saveEvents()
         var rows: [HistoryDatabase.Row] = []
         for u in history.unsaved(after: lastSaved) {
             rows.append(HistoryDatabase.Row(key: u.key, tier: u.tier, bucket: u.bucket))
@@ -373,6 +566,8 @@ final class AppModel {
         history.removeAll()
         sparks.removeAll()
         lastSaved = [:]
+        netTracker.clearApps()
+        clearNetworkEvents()
         Task { [weak self] in
             guard let db = self?.database else { return }
             await db.deleteAll()

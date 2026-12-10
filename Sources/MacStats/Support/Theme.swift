@@ -54,6 +54,20 @@ enum Theme {
         fraction > 0.85 ? .red : fraction > 0.65 ? .yellow : base
     }
 
+    /// Live heat color for a number: 0 = green (lowest shown), 0.5 = yellow, 1 = red (highest shown).
+    /// Darker in light mode and brighter in dark mode, so the text stays readable on both.
+    static func heat(_ h: Double) -> Color {
+        let hue = CGFloat(0.33 * (1 - min(1, max(0, h))))
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return NSColor(hue: hue, saturation: dark ? 0.72 : 0.9, brightness: dark ? 0.95 : 0.68, alpha: 1)
+        })
+    }
+
+    /// Row heights of ranked lists with fixed slots (one line, or a name with a second line).
+    static let listRowHeight: CGFloat = 24
+    static let listRowHeightTwoLines: CGFloat = 36
+
     static let menuWidth: CGFloat = 322
     static let breakdownWidth: CGFloat = 300
     static let rowHeight: CGFloat = 23

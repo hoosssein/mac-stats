@@ -323,6 +323,7 @@ public struct LiveState: Sendable, Equatable {
     /// False when `nettop` could not run (experimental source failed quietly).
     public var netAppsAvailable = true
     public var gpuApps: [GPUAppStat]?
+    public var publicIP = PublicIPState()
 
     public init() {}
 }

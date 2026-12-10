@@ -34,6 +34,7 @@ targets += [
             .linkedLibrary("sqlite3"),
             .linkedFramework("IOKit"),
             .linkedFramework("SystemConfiguration"),
+            .linkedFramework("Network"),
         ]
     ),
     .executableTarget(

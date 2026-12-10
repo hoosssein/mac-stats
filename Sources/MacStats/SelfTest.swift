@@ -4,21 +4,25 @@ import StatsCore
 /// UI layer: a smoke test for CI. Run the app with `MACSTATS_SELFTEST=<report file>`.
 /// It opens real panels the same way a click does, checks that each one is visible, big enough and on
 /// a screen, writes a report and quits (exit code 0 = pass, 1 = fail).
-/// Timeline (seconds after launch): 3 open CPU menu · 4 open Network side menu · 5 open Interfaces
-/// breakdown · hold for a screenshot · 10.5 open the overview (⌥-click Memory) · 12.5 open Settings by URL · 13.5 quit.
+/// Timeline (seconds after launch): 3 open CPU menu · 4 open Network side menu · 5 open Top apps ·
+/// 6 and 8.5 check that Top apps keeps one size and nettop works · 9 open Interfaces · 10.5 open the
+/// overview (⌥-click Memory) · 12.5 open Settings by URL · 13.5 open Network Activity by URL · 16.5 quit.
 @MainActor
 final class SelfTest {
     static var reportPath: String? { ProcessInfo.processInfo.environment["MACSTATS_SELFTEST"] }
 
     private let panels: PanelController
     private let statusBar: StatusBarController
+    private let model: AppModel
     private let reportPath: String
     private var lines: [String] = []
     private var failures = 0
+    private var topAppsFrame: NSRect = .zero
 
-    init(panels: PanelController, statusBar: StatusBarController, reportPath: String) {
+    init(panels: PanelController, statusBar: StatusBarController, model: AppModel, reportPath: String) {
         self.panels = panels
         self.statusBar = statusBar
+        self.model = model
         self.reportPath = reportPath
     }
 
@@ -32,10 +36,27 @@ final class SelfTest {
         }
         step(5) {
             self.check(level: 1, "Network side menu")
+            self.panels.select(level: 1, rowID: "row:apps", target: .breakdown(itemID: "net", kind: .netApps),
+                               rowFrame: CGRect(x: 0, y: 284, width: 310, height: 23))
+        }
+        step(6) {
+            self.check(level: 2, "Top apps breakdown")
+            self.topAppsFrame = self.panels.frame(level: 2)
+        }
+        step(8.5) {
+            // Fixed row slots: the panel must not change size while apps come and go.
+            let now = self.panels.frame(level: 2)
+            let same = abs(now.width - self.topAppsFrame.width) < 1 && abs(now.height - self.topAppsFrame.height) < 1
+            self.log("\(same ? "PASS" : "FAIL") Top apps keeps one size: \(NSStringFromRect(self.topAppsFrame)) then \(NSStringFromRect(now))")
+            if !same { self.failures += 1 }
+            let available = self.model.live.netAppsAvailable
+            let apps = self.model.live.netApps.map { "\($0.count) apps" } ?? "no sample yet"
+            self.log("\(available ? "PASS" : "FAIL") nettop runs while a menu is open (\(apps), tracking: \(self.model.netTrackingReason ?? "off"))")
+            if !available || self.model.netTrackingReason == nil { self.failures += 1 }
             self.panels.select(level: 1, rowID: "row:ifs", target: .breakdown(itemID: "net", kind: .interfaces),
                                rowFrame: CGRect(x: 0, y: 260, width: 310, height: 23))
         }
-        step(6) { self.check(level: 2, "Interfaces breakdown") }
+        step(9.5) { self.check(level: 2, "Interfaces breakdown") }
         step(10.5) {
             self.panels.close()
             self.open("mem", alt: true)
@@ -52,6 +73,19 @@ final class SelfTest {
             if !shown { self.failures += 1 }
         }
         step(13.5) {
+            for w in NSApp.windows where w.title == "Mac Stats Settings" { w.orderOut(nil) }
+            (NSApp.delegate as? AppDelegate)?.application(NSApp, open: [URL(string: "macstats://network")!])
+        }
+        step(14.5) {
+            let w = NSApp.windows.first { $0.title == NetworkWindowController.title && $0.isVisible }
+            let ok = w != nil && (w?.frame.width ?? 0) >= 600 && (w?.frame.height ?? 0) >= 400
+            self.log("\(ok ? "PASS" : "FAIL") Network Activity opened by macstats://network: \(w.map { NSStringFromRect($0.frame) } ?? "no window")")
+            if !ok { self.failures += 1 }
+            let tracking = self.model.netTrackingReason != nil
+            self.log("\(tracking ? "PASS" : "FAIL") app tracking runs while the window is open (\(self.model.netTracker.apps.count) apps seen, \(self.model.netTracker.events.count) events)")
+            if !tracking { self.failures += 1 }
+        }
+        step(16.5) {
             self.panels.close()
             self.finish()
         }

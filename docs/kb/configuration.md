@@ -63,6 +63,17 @@ It does not change General or History settings.
 | Keep history for | 7 days · 30 days · 90 days | **30 days** |
 | Per-app history | Last 15 min, top 20 apps · Off · Last 1 h, top 20 apps | **Last 15 min, top 20 apps** |
 
+### 1.5 Network
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| Find high network activity | on · off | **on** |
+| More than | 5 · 10 · 25 · 50 · 100 MB (base 1000) | **10 MB** |
+| In | 10 · 20 · 30 · 60 seconds | **20 s** |
+| And compared with normal traffic | Don't compare · at least 2× · 3× · 5× normal | **3× normal** |
+| Keep tracking after menus close | Stop right away · 1 min · 2 min · 5 min | **2 min** |
+| Public IP | Default path only · Each network path (also outside a VPN) · Off | **Default path only** (`onRequest`; others `eachPath`, `off`) |
+
 ## 2. Per-item settings
 
 | Setting | Values |
@@ -97,6 +108,8 @@ It does not change General or History settings.
             "overviewCard": "full", "overviewRange": "15m" },
   "general": { "appearance": "system", "chartValues": "off", "menuBarChartColor": "colored",
                "openAtLogin": true, "onBattery": "every2s", "whenLocked": "pauseDrawing", "units": "base1000" },
-  "history": { "keepDays": 30, "perAppHistory": "last15min" }
+  "history": { "keepDays": 30, "perAppHistory": "last15min" },
+  "network": { "detectHighActivity": true, "highActivityMB": 10, "highActivitySeconds": 20,
+               "normalFactor": 3, "keepTrackingSeconds": 120, "publicIP": "onRequest" }
 }
 ```

@@ -150,7 +150,9 @@ struct NetAppsPane: View {
         names += tracker.order.filter { !known.contains($0) }
         var list = names.compactMap { tracker.apps[$0] }.map(NetAppRow.init)
         if !filter.isEmpty { list = list.filter { $0.name.localizedCaseInsensitiveContains(filter) } }
-        let dh = Heat.levels(list.map(\.down)), uh = Heat.levels(list.map(\.up))
+        // Rates under 500 B/s show as "0 KB/s"; they count as zero for the colors too.
+        let dh = Heat.levels(list.map { $0.down >= HeatNumber.floor ? $0.down : 0 })
+        let uh = Heat.levels(list.map { $0.up >= HeatNumber.floor ? $0.up : 0 })
         for i in list.indices {
             list[i].downHeat = dh[i]
             list[i].upHeat = uh[i]
@@ -190,34 +192,34 @@ struct NetAppsPane: View {
                     }
                     .opacity(r.down + r.up > 0 ? 1 : 0.55)
                 }
-                .width(min: 150, ideal: 220)
+                .width(min: 140, ideal: 190)
                 TableColumn("Download", value: \.down) { r in
                     HeatNumber(text: fmt.rate(r.down, network: true), value: r.down, heat: r.downHeat)
                 }
-                .width(min: 80, ideal: 100)
+                .width(min: 70, ideal: 88)
                 TableColumn("Upload", value: \.up) { r in
                     HeatNumber(text: fmt.rate(r.up, network: true), value: r.up, heat: r.upHeat)
                 }
-                .width(min: 80, ideal: 100)
+                .width(min: 70, ideal: 88)
                 TableColumn("Total", value: \.total) { r in
                     Text(fmt.bytes(r.total)).font(Theme.mono).monospacedDigit()
                 }
-                .width(min: 70, ideal: 90)
+                .width(min: 60, ideal: 76)
                 TableColumn("Peak", value: \.peak) { r in
                     Text(r.peak > 0 ? "\(fmt.rate(r.peak, network: true)) at \(NetTime.clock(r.peakAt))" : "–")
                         .font(Theme.mono).monospacedDigit().lineLimit(1)
                 }
-                .width(min: 120, ideal: 170)
+                .width(min: 110, ideal: 150)
                 TableColumn("Heavy since", value: \.heavySince) { r in
                     Text(r.heavySince.isFinite ? NetTime.clock(r.heavySince) : "–")
                         .font(Theme.mono).monospacedDigit()
                         .foregroundStyle(r.heavySince.isFinite ? Theme.heat(1) : Color.secondary)
                 }
-                .width(min: 80, ideal: 100)
+                .width(min: 76, ideal: 92)
                 TableColumn("First seen", value: \.firstSeen) { r in
                     Text(NetTime.clock(r.firstSeen)).font(Theme.mono).monospacedDigit().foregroundStyle(.secondary)
                 }
-                .width(min: 80, ideal: 100)
+                .width(min: 76, ideal: 92)
             }
             .onChange(of: sortOrder) { _, order in
                 frozenOrder = current.sorted(using: order).map(\.id)
@@ -233,17 +235,21 @@ struct NetAppsPane: View {
     }
 }
 
-/// A live number colored by its heat (green = lowest, red = highest). Zero is plain gray.
+/// A live number colored by its heat (green = lowest, red = highest). Zero, or too small to show, is plain gray.
 struct HeatNumber: View {
+    static let floor: Double = 500
+
     let text: String
     let value: Double
     let heat: Double
+    var floor: Double = HeatNumber.floor
 
     var body: some View {
+        let shown = value >= floor
         Text(text)
-            .font(Theme.mono.weight(value > 0 ? .semibold : .regular))
+            .font(Theme.mono.weight(shown ? .semibold : .regular))
             .monospacedDigit()
-            .foregroundStyle(value > 0 ? Theme.heat(heat) : Color.secondary)
+            .foregroundStyle(shown ? Theme.heat(heat) : Color.secondary)
     }
 }
 
@@ -453,7 +459,7 @@ struct EventDetail: View {
                         ForEach(Array(apps.prefix(8).enumerated()), id: \.element.id) { i, a in
                             GridRow {
                                 Text(a.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 170, alignment: .leading)
-                                HeatNumber(text: fmt.bytes(a.bytes), value: a.bytes, heat: heat[i])
+                                HeatNumber(text: fmt.bytes(a.bytes), value: a.bytes, heat: heat[i], floor: 1)
                                 Text(fmt.rate(a.peakBps, network: true)).font(Theme.mono).monospacedDigit()
                                 Text(a.heavyFrom.map(NetTime.clock) ?? "–").font(Theme.mono).monospacedDigit()
                             }

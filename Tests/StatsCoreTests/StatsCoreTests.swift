@@ -471,6 +471,17 @@ final class StableListTests: XCTestCase {
         XCTAssertEqual(later.first?.heat, 0)
     }
 
+    func testTinyValuesGetNoHeat() {
+        var s = LiveState()
+        s.netApps = [NetAppStat(name: "A", downBps: 300, upBps: 0), NetAppStat(name: "B", downBps: 2e6, upBps: 0),
+                     NetAppStat(name: "C", downBps: 1e6, upBps: 0)]
+        let p = BreakdownPresenter(item: AppConfig.default.item(id: "net")!, state: s, units: .base1000,
+                                   history: HistoryStore(), now: 0)
+        guard case .list(let rows) = p.model(.netApps).content else { return XCTFail("expected list") }
+        XCTAssertEqual(rows.map(\.name), ["B", "C", "A"])
+        XCTAssertEqual(rows.map(\.heat), [1, 0.5, nil])
+    }
+
     func testNetworkConfigDefaultsAndSnapping() throws {
         let d = AppConfig.default.network
         XCTAssertTrue(d.detectHighActivity)

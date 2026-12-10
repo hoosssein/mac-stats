@@ -106,6 +106,16 @@ public struct BreakdownPresenter: Sendable {
     public static let rankedKinds: Set<BreakdownKind> = [.cpuProcesses, .memoryProcesses, .diskProcesses,
                                                           .netApps, .gpuApps, .interfaces, .perDisk]
 
+    /// Values below this show as zero ("0 KB/s", "0.0%"), so they get no heat color.
+    public static func heatFloor(_ kind: BreakdownKind) -> Double {
+        switch kind {
+        case .netApps, .interfaces, .diskProcesses, .perDisk: return 500
+        case .cpuProcesses: return 0.05
+        case .gpuApps: return 0.5
+        default: return 0
+        }
+    }
+
     /// The smallest live value that can take a free slot in a ranked list.
     public static func joinAbove(_ kind: BreakdownKind) -> Double {
         switch kind {
@@ -185,10 +195,11 @@ public struct BreakdownPresenter: Sendable {
             pairs = eligible.prefix(limit).map { ($0.row, $0.value) }
             out.moreCount = max(0, eligible.count - limit)
         }
-        let heat = Heat.levels(pairs.map(\.value))
+        let floor = BreakdownPresenter.heatFloor(kind)
+        let heat = Heat.levels(pairs.map { $0.value < floor ? 0 : $0.value })
         out.content = .list(zip(pairs, heat).map { p, h in
             var row = p.row
-            row.heat = row.idle ? nil : h
+            row.heat = row.idle || p.value < floor ? nil : h
             return row
         })
         out.fixedRows = limit

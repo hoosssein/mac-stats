@@ -130,7 +130,8 @@ Applies to every "top" list: CPU, Memory and Disk I/O **Top processes**, Network
 - A row whose app is gone keeps its slot until it is replaced. It is dimmed and shows `–`.
 - **Heat colors.** Each live number is colored from **green** (lowest value in the list right now) through yellow to
   **red** (highest right now). The color follows the live value, not the history. So when values change, you can
-  follow the busiest app by its color, not by its position.
+  follow the busiest app by its color, not by its position. A value too small to show (it reads `0 KB/s` or
+  `0.0%`) gets no color.
 - **One size.** The list always has **Rows in breakdown panels** slots (empty slots stay blank), and the
   `+ N more` line is always there. The panel keeps one size while apps come and go.
 - Processes with the same name are one row, with the number of processes (`×3`).

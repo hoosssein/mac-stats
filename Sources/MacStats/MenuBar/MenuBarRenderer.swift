@@ -111,7 +111,8 @@ enum MenuBarRenderer {
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
             let r = NSRect(x: 0.5, y: 1.5, width: width - 1, height: height - 3)
             let shape = NSBezierPath(roundedRect: r, xRadius: 2.5, yRadius: 2.5)
-            NSColor.tertiaryLabelColor.withAlphaComponent(0.3).setFill()
+            // A busy item gets a light red background too, so it stands out even when its bar is low.
+            (alert ? NSColor.systemRed.withAlphaComponent(0.28) : NSColor.tertiaryLabelColor.withAlphaComponent(0.3)).setFill()
             shape.fill()
             NSGraphicsContext.saveGraphicsState()
             shape.addClip()

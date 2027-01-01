@@ -6,6 +6,7 @@ import Foundation
 public enum ProcessCatalog {
     /// Exact process names (as macOS reports them) and what they do, in plain words.
     static let known: [String: String] = [
+        "MacStats": "Mac Stats itself (this app).",
         // Mac Stats' own line for what it cannot measure one by one
         "System and other users": "Processes of macOS (root) and other users. They cannot be measured one by one.",
         // System core

@@ -57,7 +57,7 @@ Defaults for everything below are in [configuration.md](configuration.md).
 ### 2.4 Busy items show themselves
 
 An item that is not in the menu bar shows there by itself while it is unusually busy. It is drawn in the
-**Narrow** style with a **red** bar, so it takes almost no room and stands out. When it calms down, it goes away
+**Narrow** style with a light red background and a **red** bar, so it takes almost no room and stands out. When it calms down, it goes away
 again after **Keep it shown after it calms down** (default 1 min). It stays while its menu is open.
 
 Each item learns its **normal** value: a slow moving average (about 10 min; about 30 min while busy, so hours of

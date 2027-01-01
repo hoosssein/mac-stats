@@ -678,3 +678,34 @@ final class PublicIPPathTests: XCTestCase {
         XCTAssertEqual(kv[2].value, "203.0.113.7")
     }
 }
+
+/// Period statistics for a range picked on the Network Activity chart.
+final class NetPeriodTests: XCTestCase {
+    func testPeriodStatsAndCoverage() {
+        var tr = NetActivityTracker(detector: HighActivityDetector(thresholdBytes: 10_000_000, windowSeconds: 20, normalFactor: 3))
+        // Rounds every 2 s from t = 0 to 20. Dropbox downloads 1 MB/s from t = 10; Mail uploads 1 KB/s all the time.
+        var t = 0.0
+        while t <= 20 {
+            var stats = [NetAppStat(name: "Mail", downBps: 0, upBps: 1000)]
+            if t >= 10 { stats.append(NetAppStat(name: "Dropbox", downBps: 1_000_000, upBps: 0)) }
+            tr.recordApps(stats, at: t, interval: t == 0 ? 1 : 2)
+            t += 2
+        }
+        // Tracking is off from 20 to 40, then one more round at 40.
+        tr.recordApps([NetAppStat(name: "Mail", downBps: 0, upBps: 1000)], at: 40, interval: 1)
+
+        let p = tr.periodStats(from: 11, to: 16)   // rounds at 12, 14, 16
+        XCTAssertEqual(p.map(\.name), ["Dropbox", "Mail"])
+        XCTAssertEqual(p[0].down, 6_000_000)
+        XCTAssertEqual(p[0].peakBps, 1_000_000)
+        XCTAssertEqual(p[0].heavyFrom, 12, "2 MB/s heavy rate is 500 KB/s; the first round in the period counts")
+        XCTAssertEqual(p[1].up, 6000)
+        XCTAssertNil(p[1].heavyFrom)
+        XCTAssertEqual(tr.coverage(from: 11, to: 16), 5, "capped at the period length")
+        // Only Mail before the download started.
+        XCTAssertEqual(tr.periodStats(from: 0, to: 8).map(\.name), ["Mail"])
+        // The gap: 20 s asked, about 1 s measured (the round at 40), plus the round at 20.
+        XCTAssertEqual(tr.coverage(from: 19, to: 40), 3)
+        XCTAssertTrue(tr.periodStats(from: 25, to: 35).isEmpty)
+    }
+}

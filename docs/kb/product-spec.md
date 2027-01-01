@@ -286,6 +286,18 @@ on when the app quit is closed at its last sample.
   - Download and upload numbers use the heat colors of section 5.1 (zero is gray).
   - Below the table: the selected app's download and upload over 5 min, 15 min or 1 h. With nothing selected: all
     traffic, from the Network item's history. Gaps (tracking was off) break the lines.
+  - **Pick a period**: drag on the chart along the time axis. The period shows as a shaded band with two edges.
+    Drag an edge to move it (the pointer turns into ↔ over an edge). A click without a drag clears the period.
+    **Show live** above the table also clears it. Closing the window clears it.
+  - While a period is picked, the table shows each app's data **for that period**: Downloaded, Uploaded,
+    In period (bytes), Peak (highest rate in the period, and when), Heavy from (first time in the period the app
+    reached the high-activity rate). Only apps that moved data in the period are listed, biggest first when the
+    period is picked; after that the order stays put like the live table. Heat colors follow the period's bytes.
+  - The line above the table shows the period (start – end, length) and the data all apps moved in it. If per-app
+    tracking was off for part of the period, it adds "apps measured for N s of it", because app data exists only
+    for measured time.
+  - App data for a period is the sum of rate × measured time of each nettop round inside the period. It uses the
+    same samples as the live table, so it covers at most the last hour.
 - **High activity** tab: the periods, newest first (`NOW` badge on an ongoing one), with time, duration, data, peak and
   first heavy app. Selecting one shows its apps (data, peak, heavy from) and all traffic from 1 min before to 1 min
   after. **Clear…** removes all periods except an ongoing one.

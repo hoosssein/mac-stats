@@ -37,6 +37,8 @@ final class AppModel {
     /// Why per-app network tracking runs right now. Nil = it does not run.
     private(set) var netTrackingReason: String?
     private(set) var networkWindowOpen = false
+    /// The period picked on the Network Activity chart (seconds since 1970). Nil = the table shows live values.
+    var networkPeriod: ClosedRange<Double>?
 
     @ObservationIgnored private let store = ConfigStore()
     @ObservationIgnored private let sampler = Sampler()
@@ -253,6 +255,7 @@ final class AppModel {
     func setNetworkWindowOpen(_ open: Bool) {
         guard open != networkWindowOpen else { return }
         networkWindowOpen = open
+        if !open { networkPeriod = nil }
         updateNetTracking()
     }
 

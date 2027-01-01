@@ -84,11 +84,33 @@ public struct HighActivityDetector: Sendable, Equatable {
 
 /// One measurement for one app.
 public struct NetPoint: Sendable, Equatable, Codable {
+    /// End of the measured time.
     public var t: Double
+    /// Rates in bytes per second.
     public var down: Double
     public var up: Double
+    /// Seconds this point stands for (the time since the previous nettop round), so bytes = rate × dt.
+    public var dt: Double
 
-    public init(t: Double, down: Double, up: Double) { self.t = t; self.down = down; self.up = up }
+    public init(t: Double, down: Double, up: Double, dt: Double = 1) {
+        self.t = t; self.down = down; self.up = up; self.dt = dt
+    }
+    public var total: Double { down + up }
+}
+
+/// One app's network use inside a chosen period (docs/kb/product-spec.md section 12.3).
+public struct NetPeriodStat: Sendable, Equatable, Identifiable {
+    public var id: String { name }
+    public var name: String
+    /// Bytes moved in the period.
+    public var down: Double = 0
+    public var up: Double = 0
+    public var peakBps: Double = 0
+    public var peakAt: Double = 0
+    /// The first time in the period that the app moved data at the heavy rate.
+    public var heavyFrom: Double?
+
+    public init(name: String) { self.name = name }
     public var total: Double { down + up }
 }
 
@@ -115,6 +137,19 @@ public struct NetAppRecord: Sendable, Equatable, Identifiable {
 
     public var rate: Double { downBps + upBps }
     public var total: Double { totalDown + totalUp }
+
+    /// What this app moved between `from` and `to` (both included), from its samples.
+    public func stats(from: Double, to: Double, heavyRate: Double) -> NetPeriodStat {
+        var s = NetPeriodStat(name: name)
+        // Oldest first, so the first heavy sample is the earliest one.
+        for p in samples.newest(while: { $0.t >= from }) where p.t <= to {
+            s.down += p.down * p.dt
+            s.up += p.up * p.dt
+            if p.total > s.peakBps { s.peakBps = p.total; s.peakAt = p.t }
+            if p.total >= heavyRate, s.heavyFrom == nil { s.heavyFrom = p.t }
+        }
+        return s
+    }
 
     public static func == (a: NetAppRecord, b: NetAppRecord) -> Bool {
         a.name == b.name && a.firstSeen == b.firstSeen && a.lastActive == b.lastActive && a.downBps == b.downBps
@@ -189,6 +224,9 @@ public struct NetActivityTracker: Sendable, Equatable {
     public private(set) var events: [NetActivityEvent] = []
     /// When per-app tracking last started (nil = not tracking).
     public private(set) var trackingSince: Double?
+    /// One point per nettop round: the sum over all apps, and the time the round stands for.
+    /// It tells which parts of a period were measured.
+    public private(set) var rounds = RingBuffer<NetPoint>(capacity: NetActivityTracker.samplesPerApp)
     private var lastTotalAt: Double?
 
     public init(detector: HighActivityDetector = HighActivityDetector()) {
@@ -273,7 +311,22 @@ public struct NetActivityTracker: Sendable, Equatable {
             guard let rate = apps[name]?.rate, rate != 0 else { continue }
             NetActivityTracker.add(&apps[name]!, down: 0, up: 0, at: t, interval: interval, heavy: heavy)
         }
+        rounds.append(NetPoint(t: t, down: merged.values.reduce(0) { $0 + $1.down },
+                               up: merged.values.reduce(0) { $0 + $1.up }, dt: interval))
         forgetQuietApps(now: t)
+    }
+
+    /// Apps that moved data between `from` and `to`, biggest first.
+    public func periodStats(from: Double, to: Double) -> [NetPeriodStat] {
+        records.map { $0.stats(from: from, to: to, heavyRate: detector.heavyRate) }
+            .filter { $0.total > 0 }
+            .sorted { $0.total != $1.total ? $0.total > $1.total : $0.name < $1.name }
+    }
+
+    /// How many seconds of `from`...`to` were measured (per-app tracking was on).
+    public func coverage(from: Double, to: Double) -> Double {
+        let measured = rounds.newest { $0.t >= from }.filter { $0.t <= to }.reduce(0) { $0 + $1.dt }
+        return min(max(0, to - from), measured)
     }
 
     private static func add(_ r: inout NetAppRecord, down: Double, up: Double, at t: Double, interval: Double, heavy: Double) {
@@ -285,7 +338,7 @@ public struct NetActivityTracker: Sendable, Equatable {
         if rate > 0 { r.lastActive = t }
         if rate > r.peakBps { r.peakBps = rate; r.peakAt = t }
         if rate >= heavy, r.firstHeavyAt == nil { r.firstHeavyAt = t }
-        r.samples.append(NetPoint(t: t, down: down, up: up))
+        r.samples.append(NetPoint(t: t, down: down, up: up, dt: interval))
     }
 
     private mutating func forgetQuietApps(now t: Double) {
@@ -302,6 +355,7 @@ public struct NetActivityTracker: Sendable, Equatable {
     public mutating func clearApps() {
         apps = [:]
         order = []
+        rounds.removeAll()
     }
 
     public mutating func clearEvents() {

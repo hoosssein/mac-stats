@@ -7,7 +7,8 @@ import StatsCore
 /// Timeline (seconds after launch): 3 open CPU menu · 4 open Network side menu · 5 open Top apps ·
 /// 6 and 7.5 check that Top apps keeps one size and nettop works, then open Interfaces (CI takes a screenshot
 /// at about 9 s) · 9.5 check Interfaces · 10.5 open the overview (⌥-click Memory) · 12.5 open Settings by URL ·
-/// 13.5 open Network Activity by URL · 16.5 quit.
+/// 13.5 open Network Activity by URL · 14.5 check it and pick a period on its chart (CI takes a screenshot at
+/// about 15.5 s) · 16.5 quit.
 @MainActor
 final class SelfTest {
     static var reportPath: String? { ProcessInfo.processInfo.environment["MACSTATS_SELFTEST"] }
@@ -85,6 +86,11 @@ final class SelfTest {
             let tracking = self.model.netTrackingReason != nil
             self.log("\(tracking ? "PASS" : "FAIL") app tracking runs while the window is open (\(self.model.netTracker.apps.count) apps seen, \(self.model.netTracker.events.count) events)")
             if !tracking { self.failures += 1 }
+            // The same state a drag on the chart sets: the table switches to the period's data.
+            let now = self.model.now
+            self.model.networkPeriod = (now - 9)...(now - 1)
+            let apps = self.model.netTracker.periodStats(from: now - 9, to: now - 1).count
+            self.log("INFO picked a period on the Network Activity chart: \(apps) apps moved data in it")
         }
         step(16.5) {
             self.panels.close()

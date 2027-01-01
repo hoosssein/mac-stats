@@ -114,6 +114,13 @@ public struct TierSpec: Sendable, Equatable {
     public var capacity: Int { Int((keep / step).rounded(.up)) }
 }
 
+extension RingBuffer: Equatable where Element: Equatable {
+    /// Same capacity and the same elements in the same order.
+    public static func == (a: RingBuffer, b: RingBuffer) -> Bool {
+        a.capacity == b.capacity && a.elements == b.elements
+    }
+}
+
 /// One series with four tiers: raw 1 s for 1 h, 10 s for 24 h, 1 min for 7 d, 5 min for `keepDays`.
 public struct TieredSeries: Sendable {
     public static func specs(keepDays: Int) -> [TierSpec] {

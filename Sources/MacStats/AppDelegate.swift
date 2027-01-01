@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.statusBar.redraw()
             self?.panels.syncSizes()
         }
+        model.onBusyChange = { [weak self] in self?.statusBar.rebuild() }
         model.openNetworkWindow = { [weak self] in
             self?.panels.close()
             self?.networkWindow.show()

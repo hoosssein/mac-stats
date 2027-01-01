@@ -8,6 +8,8 @@ public enum MetricKind: String, Codable, CaseIterable, Sendable {
 
 public enum DisplayMode: String, Codable, CaseIterable, Sendable {
     case number, chart, chartAndNumber, gauge, twoValues
+    /// The label stacked top to bottom over a bar that fills with the current use. About 10 pt wide.
+    case narrow
 
     public var title: String {
         switch self {
@@ -16,6 +18,7 @@ public enum DisplayMode: String, Codable, CaseIterable, Sendable {
         case .chartAndNumber: return "Chart + number"
         case .gauge: return "Gauge"
         case .twoValues: return "Two values"
+        case .narrow: return "Narrow (label on a bar)"
         }
     }
 }

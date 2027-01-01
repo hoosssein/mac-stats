@@ -74,13 +74,23 @@ It does not change General or History settings.
 | Keep tracking after menus close | Stop right away · 1 min · 2 min · 5 min | **2 min** |
 | Public IP | Default path only · Each network path (also outside a VPN) · Off | **Default path only** (`onRequest`; others `eachPath`, `off`) |
 
+### 1.6 Busy items
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| Show hidden items in the menu bar while they are busy | on · off | **on** |
+| CPU and GPU are busy at | 50 · 60 · 75 · 90 % or more | **60%** |
+| Or compared with normal use | Don't compare · at least 2× · 3× · 5× normal | **3× normal** |
+| Keep it shown after it calms down | 30 s · 1 min · 2 min · 5 min | **1 min** |
+
 ## 2. Per-item settings
 
 | Setting | Values |
 | --- | --- |
 | Show in menu bar (switch) | on · off |
 | Show in menu (switch) | on · off |
-| Show in menu bar as | Number · Chart · Chart + number · Gauge · Two values |
+| Show in menu bar as | Number · Chart · Chart + number · Gauge · Two values · Narrow (label on a bar) |
+| When hidden, show it in the menu bar while busy | on · off (default **on**; JSON `autoShow`) |
 | Row in Other metrics | Value + chart · Value only · Two values |
 | Label | on · off (shows the item's short label before the value) |
 | Value shown | Depends on kind (first option is the default): CPU: Total · User only · Busiest core. Memory: Used % · Used GB · Pressure. Network: Up and down · Download only · Upload only. GPU: Device utilization · Renderer · Memory in use. Disk I/O: Read and write · Total. Disk usage: Free space · Used % · Used / total. |
@@ -101,7 +111,7 @@ It does not change General or History settings.
     { "id": "cpu", "kind": "cpu", "showInMenuBar": true, "showInMenu": true,
       "displayMode": "chartAndNumber", "summaryStyle": "valueAndChart", "showLabel": true,
       "valueShown": 0, "menuBarChartSeconds": 60, "menuRange": "5m", "sampleSeconds": 1,
-      "breakdownRows": 8, "color": "blue", "target": null }
+      "breakdownRows": 8, "color": "blue", "target": null, "autoShow": true }
   ],
   "menu": { "clickOpens": "itemMenu", "showOtherMetrics": true, "listStyle": "compactRows",
             "sideMenuOpens": "onHover", "cardOpens": "beside", "overviewColumns": 2,
@@ -110,6 +120,7 @@ It does not change General or History settings.
                "openAtLogin": true, "onBattery": "every2s", "whenLocked": "pauseDrawing", "units": "base1000" },
   "history": { "keepDays": 30, "perAppHistory": "last15min" },
   "network": { "detectHighActivity": true, "highActivityMB": 10, "highActivitySeconds": 20,
-               "normalFactor": 3, "keepTrackingSeconds": 120, "publicIP": "onRequest" }
+               "normalFactor": 3, "keepTrackingSeconds": 120, "publicIP": "onRequest" },
+  "autoShow": { "enabled": true, "cpuPercent": 60, "normalFactor": 3, "keepSeconds": 60 }
 }
 ```

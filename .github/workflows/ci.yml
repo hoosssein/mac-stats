@@ -70,6 +70,8 @@ jobs:
           screencapture -x build/selftest-overview.png || true
           sleep 3.5
           screencapture -x build/selftest-network.png || true
+          sleep 3.5
+          screencapture -x build/selftest-busy.png || true
           STATUS=0
           wait "$PID" || STATUS=$?
           cat build/selftest.txt || echo "No report written"

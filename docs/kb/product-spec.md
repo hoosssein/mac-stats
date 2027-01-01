@@ -32,6 +32,7 @@ Defaults for everything below are in [configuration.md](configuration.md).
 | Chart + number | The tiny chart followed by the value. |
 | Gauge | A vertical fill bar plus the value. |
 | Two values | Two small stacked lines, such as upload and download. |
+| Narrow (label on a bar) | The label's letters stacked top to bottom (`C` `P` `U`) over a bar that fills from the bottom with the current use (the gauge value). About 11 pt wide: the smallest option. |
 
 - Items are as narrow as possible: each status item is exactly as wide as its drawing (no extra padding),
   with 2 pt after the label and 3 pt between other parts. The spacing between items is set by macOS.
@@ -52,6 +53,38 @@ Defaults for everything below are in [configuration.md](configuration.md).
 - ⌥-click an item: opens the other one.
 - Click the same item again, click outside, or press Esc: closes all panels.
 - The Mac Stats icon opens the overview in overview mode. In item-menu mode it opens the **All metrics** list.
+
+### 2.4 Busy items show themselves
+
+An item that is not in the menu bar shows there by itself while it is unusually busy. It is drawn in the
+**Narrow** style with a **red** bar, so it takes almost no room and stands out. When it calms down, it goes away
+again after **Keep it shown after it calms down** (default 1 min). It stays while its menu is open.
+
+Each item learns its **normal** value: a slow moving average (about 10 min; about 30 min while busy, so hours of
+steady load slowly become the new normal). "Busy" means one of these, held for **10 s** without a break (short
+spikes do not count):
+
+| Item | Busy when |
+| --- | --- |
+| CPU, GPU | At or above **60%** (setting: 50, 60, 75, 90), or at least **3×** normal (setting: off, 2×, 3×, 5×) and at least 30%. |
+| Memory | macOS reports memory pressure (warning or critical), at once. Or the pressure value (used % when macOS gives none) is 15 points or more above normal. Memory use is always high, so "3×" does not apply. |
+| Disk I/O | 300 MB/s or more, or at least 3× normal and at least 20 MB/s. |
+| Disk usage | 90% full or more, or 2 points fuller than normal (checked every 10 min, no 10 s wait). |
+| Network | High network activity (section 12.2). |
+
+- It calms down when the value stays under 80% of every start level (and the outside reason is gone) for the keep
+  time.
+- A busy item's menu starts with a red-tinted box: **Shown because it is busy** (or **Busy right now** for an item
+  that is in the menu bar anyway), since when, one line with the value and the reason (for example
+  `CPU 78% · over the 60% limit` or `Disk I/O 240 MB/s · 8× its normal 30 MB/s`), and **Using it most**: the top 5
+  of its processes list (CPU, Memory or Disk I/O top processes, GPU or Network top apps; Disk usage uses the disk
+  top processes). The list follows section 5.1: stable order, heat colors.
+- Each process has a short **what is this?** line from a built-in list of common macOS processes and apps. A name
+  that is not in the list gets a **Search the web** button instead. It opens a DuckDuckGo search for
+  `macOS process "<name>"` in the browser. Mac Stats itself sends nothing. The same description is the tooltip of
+  rows in the Top processes breakdowns.
+- Settings › Menu › Busy items has the switch and the three settings. Each item also has **When hidden, show it in
+  the menu bar while busy** (Items tab; default on).
 
 ## 3. Item menu (level 0)
 

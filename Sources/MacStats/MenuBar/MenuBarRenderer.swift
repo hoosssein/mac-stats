@@ -13,7 +13,13 @@ enum MenuBarRenderer {
     /// Remembers the widest text seen per item and mode, so the item does not jitter as numbers change.
     private static var minWidths: [String: CGFloat] = [:]
 
-    static func image(item: ItemConfig, presenter: ItemPresenter, spark: [Double], monochrome: Bool) -> NSImage {
+    /// `alert` marks an item that showed itself because it is busy (docs/kb/product-spec.md section 2.4):
+    /// it is drawn narrow, with a red bar.
+    static func image(item: ItemConfig, presenter: ItemPresenter, spark: [Double], monochrome: Bool,
+                      alert: Bool = false) -> NSImage {
+        if item.displayMode == .narrow || alert {
+            return narrowImage(item: item, fill: presenter.gauge, monochrome: monochrome && !alert, alert: alert)
+        }
         let label = item.showLabel ? item.label.uppercased() : nil
         let chartColor = monochrome ? NSColor.labelColor : item.color.nsColor
         // Keep items as narrow as possible: 2 pt after the label, 3 pt between other parts.
@@ -86,6 +92,35 @@ enum MenuBarRenderer {
                 x += gaps[i]
                 p.draw(x)
                 x += p.width
+            }
+            return true
+        }
+        image.isTemplate = monochrome
+        return image
+    }
+
+    /// The narrow style: the label's letters stacked top to bottom over a bar that fills with the current use.
+    /// About 11 pt wide.
+    static func narrowImage(item: ItemConfig, fill: Double, monochrome: Bool, alert: Bool) -> NSImage {
+        let letters = Array(item.label.uppercased().filter { !$0.isWhitespace }.prefix(3))
+        let width: CGFloat = 11
+        let barColor: NSColor = alert ? .systemRed : (monochrome ? .labelColor : item.color.nsColor)
+        let font = NSFont.systemFont(ofSize: 6.5, weight: .heavy)
+        let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
+            let r = NSRect(x: 0.5, y: 1.5, width: width - 1, height: height - 3)
+            let shape = NSBezierPath(roundedRect: r, xRadius: 2.5, yRadius: 2.5)
+            NSColor.tertiaryLabelColor.withAlphaComponent(0.3).setFill()
+            shape.fill()
+            NSGraphicsContext.saveGraphicsState()
+            shape.addClip()
+            barColor.withAlphaComponent(monochrome ? 0.45 : 0.7).setFill()
+            NSRect(x: r.minX, y: r.minY, width: r.width, height: r.height * CGFloat(min(1, max(0, fill)))).fill()
+            NSGraphicsContext.restoreGraphicsState()
+            let line = r.height / CGFloat(max(letters.count, 1))
+            for (i, ch) in letters.enumerated() {
+                let a = NSAttributedString(string: String(ch), attributes: [.font: font, .foregroundColor: NSColor.labelColor])
+                let s = a.size()
+                a.draw(at: NSPoint(x: r.midX - s.width / 2, y: r.maxY - line * CGFloat(i + 1) + (line - s.height) / 2))
             }
             return true
         }

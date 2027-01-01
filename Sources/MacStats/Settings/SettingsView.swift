@@ -286,6 +286,9 @@ private struct ItemDetail: View {
                     Text("8 rows").tag(8)
                     Text("12 rows").tag(12)
                 }
+                Toggle("When hidden, show it in the menu bar while busy",
+                       isOn: model.itemBinding(itemID, \.autoShow, fallback: true))
+                    .disabled(!model.config.autoShow.enabled || (model.config.item(id: itemID)?.showInMenuBar ?? false))
                 LabeledContent("Color") {
                     HStack(spacing: 8) {
                         ForEach(ItemColor.allCases, id: \.self) { c in
@@ -350,6 +353,27 @@ struct MenuSettings: View {
                 LabeledContent("Chart period") {
                     Text("Pick it with the chips at the top of the overview. All cards share it.").foregroundStyle(.secondary)
                 }
+            }
+            Section("Busy items") {
+                Toggle("Show hidden items in the menu bar while they are busy", isOn: model.binding(\.autoShow.enabled))
+                Picker("CPU and GPU are busy at", selection: model.binding(\.autoShow.cpuPercent)) {
+                    ForEach(AutoShowConfig.cpuPercentOptions, id: \.self) { Text("\($0)% or more").tag($0) }
+                }
+                .disabled(!model.config.autoShow.enabled)
+                Picker("Or compared with normal use", selection: model.binding(\.autoShow.normalFactor)) {
+                    ForEach(AutoShowConfig.normalFactorOptions, id: \.self) { f in
+                        Text(f == 0 ? "Don't compare" : "At least \(f)× normal").tag(f)
+                    }
+                }
+                .disabled(!model.config.autoShow.enabled)
+                Picker("Keep it shown after it calms down", selection: model.binding(\.autoShow.keepSeconds)) {
+                    ForEach(AutoShowConfig.keepSecondsOptions, id: \.self) { s in
+                        Text(s < 60 ? "\(s) s" : "\(s / 60) min").tag(s)
+                    }
+                }
+                .disabled(!model.config.autoShow.enabled)
+                Text("Mac Stats learns each item's normal use over about 10 minutes. Memory counts as busy when macOS reports memory pressure or it jumps 15 points above normal. Disk usage: 90% full, or filling fast. Network: high network activity. A busy item shows as a narrow red bar. Clicking it lists what uses the resource most.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Both") {
                 LabeledContent("Which metrics, in which order") {

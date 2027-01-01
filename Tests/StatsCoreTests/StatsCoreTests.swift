@@ -709,3 +709,94 @@ final class NetPeriodTests: XCTestCase {
         XCTAssertTrue(tr.periodStats(from: 25, to: 35).isEmpty)
     }
 }
+
+/// Busy items that show themselves in the menu bar, and process descriptions.
+final class BusyTests: XCTestCase {
+    private let cpuRule = BusyRules.rule(for: .cpu, AutoShowConfig())
+
+    func testFixedLimitNeedsTenSecondsAndCalmsAfterKeep() {
+        var d = BusyDetector(rule: cpuRule)
+        var t = 0.0
+        for _ in 0..<60 { d.add(10, at: t); t += 1 }          // normal load
+        XCTAssertNil(d.add(80, at: t))                         // a spike is not enough
+        t += 1
+        for _ in 0..<5 { d.add(10, at: t); t += 1 }
+        var started: Double?
+        for _ in 0..<15 { if d.add(75, at: t) == .started { started = t }; t += 1 }
+        XCTAssertNotNil(started)
+        XCTAssertEqual(d.state?.reason, .aboveLimit(60))
+        // 50% is still above 80% of the 60% limit: stays busy.
+        for _ in 0..<120 { d.add(50, at: t); t += 1 }
+        XCTAssertTrue(d.isBusy)
+        // Calm (under 48%) for the keep time (60 s): hides.
+        var ended = false
+        for _ in 0..<61 { if d.add(20, at: t) == .ended { ended = true }; t += 1 }
+        XCTAssertTrue(ended)
+        XCTAssertFalse(d.isBusy)
+    }
+
+    func testJumpAboveLearnedNormal() {
+        var d = BusyDetector(rule: cpuRule)
+        var t = 0.0
+        for _ in 0..<1200 { d.add(12, at: t); t += 1 }
+        // 40% is under the 60% limit but more than 3× the normal 12%.
+        for _ in 0..<11 { d.add(40, at: t); t += 1 }
+        XCTAssertEqual(d.state?.reason, .aboveNormal(factor: 3))
+        XCTAssertEqual(BusyRules.text(d.state!, item: AppConfig.default.item(id: "cpu")!, units: .base1000),
+                       "CPU 40% · 3× its normal 12%")
+    }
+
+    func testMemoryJumpAndPressure() {
+        let mem = AppConfig.default.item(id: "mem")!
+        var s = LiveState()
+        s.memory = MemorySnapshot(total: 16e9, app: 6e9, wired: 2e9, compressed: 1e9, cached: 4e9, free: 1e9,
+                                  pressure: .normal, pressurePercent: 40, swapUsed: 0, swapTotal: 0, pageIns: 0,
+                                  pageOuts: 0, swapIns: 0, swapOuts: 0, compressions: 0, decompressions: 0)
+        var d = BusyDetector(rule: BusyRules.rule(for: .memory, AutoShowConfig()))
+        var t = 0.0
+        for _ in 0..<600 {
+            let i = BusyRules.input(for: mem, state: s, highNetworkActivity: false)!
+            d.add(i.value, at: t, forced: i.forced); t += 1
+        }
+        XCTAssertFalse(d.isBusy, "steady high memory use is normal")
+        s.memory!.pressurePercent = 60
+        for _ in 0..<11 {
+            let i = BusyRules.input(for: mem, state: s, highNetworkActivity: false)!
+            d.add(i.value, at: t, forced: i.forced); t += 1
+        }
+        XCTAssertEqual(d.state?.reason, .jump(15))
+        // macOS pressure warning counts at once.
+        var d2 = BusyDetector(rule: BusyRules.rule(for: .memory, AutoShowConfig()))
+        s.memory!.pressure = .warning
+        let i = BusyRules.input(for: mem, state: s, highNetworkActivity: false)!
+        XCTAssertEqual(d2.add(i.value, at: 0, forced: i.forced), .started)
+        XCTAssertEqual(d2.state?.reason, .memoryPressure)
+    }
+
+    func testVisibleBarItemsAndConfig() throws {
+        var c = AppConfig.default
+        XCTAssertEqual(c.visibleBarItems(busy: ["gpu"]).map(\.id), ["cpu", "mem", "net", "gpu"])
+        c.items[3].autoShow = false
+        XCTAssertEqual(c.visibleBarItems(busy: ["gpu"]).map(\.id), ["cpu", "mem", "net"])
+        c.autoShow.enabled = false
+        XCTAssertEqual(c.visibleBarItems(busy: ["dio"]).map(\.id), ["cpu", "mem", "net"])
+        let d = AppConfig.default.autoShow
+        XCTAssertTrue(d.enabled)
+        XCTAssertEqual([d.cpuPercent, d.normalFactor, d.keepSeconds], [60, 3, 60])
+        let json = #"{"autoShow": {"cpuPercent": 75, "keepSeconds": 7}, "items": [{"id": "cpu", "kind": "cpu", "autoShow": false, "displayMode": "narrow"}]}"#
+        let decoded = try JSONDecoder().decode(AppConfig.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.autoShow.cpuPercent, 75)
+        XCTAssertEqual(decoded.autoShow.keepSeconds, 60)
+        XCTAssertFalse(decoded.items[0].autoShow)
+        XCTAssertEqual(decoded.items[0].displayMode, .narrow)
+    }
+
+    func testProcessCatalog() {
+        XCTAssertNotNil(ProcessCatalog.describe("kernel_task"))
+        XCTAssertNotNil(ProcessCatalog.describe("com.apple.WebKi"), "names macOS cut short still match")
+        XCTAssertEqual(ProcessCatalog.describe("Google Chrome Helper (Plugin)"), ProcessCatalog.describe("Google Chrome Helper"))
+        XCTAssertNil(ProcessCatalog.describe("SomeUnknownTool"))
+        XCTAssertEqual(ProcessCatalog.searchURL(for: "Some Tool").absoluteString,
+                       "https://duckduckgo.com/?q=macOS%20process%20%22Some%20Tool%22")
+    }
+}

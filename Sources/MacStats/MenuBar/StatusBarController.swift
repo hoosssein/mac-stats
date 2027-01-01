@@ -12,19 +12,28 @@ final class StatusBarController: NSObject {
     private var appearanceObservation: NSKeyValueObservation?
     /// Called when an item is clicked: item id ("all" for the Mac Stats icon), its button, and whether ⌥ was held.
     var onClick: ((String, NSStatusBarButton, Bool) -> Void)?
+    /// The item whose menu is open. A busy item that calms down stays until its menu closes.
+    var keepID: String? {
+        didSet { if keepID != oldValue { rebuild() } }
+    }
 
     init(model: AppModel) {
         self.model = model
         super.init()
     }
 
-    /// The ids shown in the menu bar, left to right.
+    /// The ids shown in the menu bar, left to right: the items with a slot, and hidden items that are busy
+    /// (docs/kb/product-spec.md section 2.4).
     private var wantedIDs: [String] {
         var ids: [String] = []
         if model.config.statsIconVisible { ids.append("all") }
-        ids += model.config.barItems.map(\.id)
+        let shown = Set(model.config.visibleBarItems(busy: model.autoShowCandidates).map(\.id))
+        ids += model.config.items.filter { shown.contains($0.id) || $0.id == keepID }.map(\.id)
         return ids
     }
+
+    /// True when the item is in the menu bar only because it is busy.
+    private func isAutoShown(_ item: ItemConfig) -> Bool { !item.showInMenuBar }
 
     /// Creates, removes or reorders status items to match the config.
     func rebuild() {
@@ -52,6 +61,7 @@ final class StatusBarController: NSObject {
             MainActor.assumeIsolated { self?.redraw(force: true) }
         }
         redraw(force: true)
+        if let keepID { highlight(keepID) }
     }
 
     /// Redraws every item (once per second, after each sampling round).
@@ -70,7 +80,8 @@ final class StatusBarController: NSObject {
             }
             guard let item = model.config.item(id: id) else { continue }
             let image = MenuBarRenderer.image(item: item, presenter: model.presenter(item),
-                                              spark: model.spark(item), monochrome: monochrome)
+                                              spark: model.spark(item), monochrome: monochrome,
+                                              alert: isAutoShown(item))
             button.image = image
             // Exactly as wide as the drawing: no extra padding inside the status item.
             let width = ceil(image.size.width)

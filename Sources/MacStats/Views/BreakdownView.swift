@@ -196,6 +196,7 @@ struct BreakdownView: View {
         .font(.system(size: 12.5))
         .opacity(row.idle ? 0.45 : 1)
         .padding(.horizontal, 8)
+        .help(ProcessCatalog.describe(row.name) ?? "")
     }
 
     private func isEmpty(_ c: BreakdownModel.Content) -> Bool {

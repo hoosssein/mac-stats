@@ -23,6 +23,8 @@ public struct ItemConfig: Codable, Equatable, Identifiable, Sendable {
     public var color: ItemColor
     /// Custom short label for copies, for example "T7". Nil = the kind's label.
     public var customLabel: String?
+    /// When the item is not in the menu bar, it shows there by itself while busy (docs/kb/product-spec.md section 2.4).
+    public var autoShow: Bool = true
 
     public var descriptor: MetricDescriptor { .of(kind) }
     public var name: String { customName ?? descriptor.name }
@@ -43,18 +45,19 @@ public struct ItemConfig: Codable, Equatable, Identifiable, Sendable {
     public init(id: String, kind: MetricKind, target: String?, customName: String?,
                 showInMenuBar: Bool, showInMenu: Bool, displayMode: DisplayMode, summaryStyle: SummaryStyle,
                 showLabel: Bool, valueShown: Int, menuBarChartSeconds: Int, menuRange: ChartRange,
-                sampleSeconds: Int, breakdownRows: Int, color: ItemColor, customLabel: String?) {
+                sampleSeconds: Int, breakdownRows: Int, color: ItemColor, customLabel: String?, autoShow: Bool = true) {
         self.id = id; self.kind = kind; self.target = target; self.customName = customName
         self.showInMenuBar = showInMenuBar; self.showInMenu = showInMenu
         self.displayMode = displayMode; self.summaryStyle = summaryStyle; self.showLabel = showLabel
         self.valueShown = valueShown; self.menuBarChartSeconds = menuBarChartSeconds; self.menuRange = menuRange
         self.sampleSeconds = sampleSeconds; self.breakdownRows = breakdownRows; self.color = color
         self.customLabel = customLabel
+        self.autoShow = autoShow
     }
 
     enum CodingKeys: String, CodingKey {
         case id, kind, target, customName, showInMenuBar, showInMenu, displayMode, summaryStyle, showLabel,
-             valueShown, menuBarChartSeconds, menuRange, sampleSeconds, breakdownRows, color, customLabel
+             valueShown, menuBarChartSeconds, menuRange, sampleSeconds, breakdownRows, color, customLabel, autoShow
     }
 
     public init(from decoder: Decoder) throws {
@@ -81,6 +84,7 @@ public struct ItemConfig: Codable, Equatable, Identifiable, Sendable {
                                            ItemConfig.breakdownRowsOptions, base.breakdownRows)
         color = (try? c.decodeIfPresent(ItemColor.self, forKey: .color)) ?? base.color
         customLabel = try c.decodeIfPresent(String.self, forKey: .customLabel)
+        autoShow = (try? c.decodeIfPresent(Bool.self, forKey: .autoShow)) ?? true
         if !base.descriptor.valueOptions.indices.contains(valueShown) { valueShown = 0 }
     }
 
@@ -167,6 +171,35 @@ public struct HistoryConfig: Codable, Equatable, Sendable {
     }
 }
 
+/// Hidden items that show themselves in the menu bar while busy (docs/kb/configuration.md section 1.6).
+public struct AutoShowConfig: Codable, Equatable, Sendable {
+    public static let cpuPercentOptions = [50, 60, 75, 90]
+    public static let normalFactorOptions = [0, 2, 3, 5]
+    public static let keepSecondsOptions = [30, 60, 120, 300]
+
+    public var enabled: Bool = true
+    /// CPU and GPU count as busy at this percent or more.
+    public var cpuPercent: Int = 60
+    /// Also busy at this many times the learned normal value (0 = fixed limits only).
+    public var normalFactor: Int = 3
+    /// How long a busy item stays after it calms down.
+    public var keepSeconds: Int = 60
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AutoShowConfig()
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? d.enabled
+        cpuPercent = ItemConfig.allowed((try? c.decodeIfPresent(Int.self, forKey: .cpuPercent)) ?? nil,
+                                        AutoShowConfig.cpuPercentOptions, d.cpuPercent)
+        normalFactor = ItemConfig.allowed((try? c.decodeIfPresent(Int.self, forKey: .normalFactor)) ?? nil,
+                                          AutoShowConfig.normalFactorOptions, d.normalFactor)
+        keepSeconds = ItemConfig.allowed((try? c.decodeIfPresent(Int.self, forKey: .keepSeconds)) ?? nil,
+                                         AutoShowConfig.keepSecondsOptions, d.keepSeconds)
+    }
+}
+
 /// High network activity detection (docs/kb/configuration.md section 6).
 public struct NetworkConfig: Codable, Equatable, Sendable {
     public static let highActivityMBOptions = [5, 10, 25, 50, 100]
@@ -216,6 +249,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var general = GeneralConfig()
     public var history = HistoryConfig()
     public var network = NetworkConfig()
+    public var autoShow = AutoShowConfig()
 
     public init() {}
 
@@ -247,6 +281,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         general = (try? c.decodeIfPresent(GeneralConfig.self, forKey: .general)) ?? GeneralConfig()
         history = (try? c.decodeIfPresent(HistoryConfig.self, forKey: .history)) ?? HistoryConfig()
         network = (try? c.decodeIfPresent(NetworkConfig.self, forKey: .network)) ?? NetworkConfig()
+        autoShow = (try? c.decodeIfPresent(AutoShowConfig.self, forKey: .autoShow)) ?? AutoShowConfig()
         // Ids must be unique; drop later duplicates.
         var seen = Set<String>()
         items = items.filter { seen.insert($0.id).inserted }
@@ -256,6 +291,11 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     /// Items with a menu bar slot, in order.
     public var barItems: [ItemConfig] { items.filter(\.showInMenuBar) }
+
+    /// Items in the menu bar right now: their own slot, or shown by themselves while busy (ids in `busy`).
+    public func visibleBarItems(busy: Set<String>) -> [ItemConfig] {
+        items.filter { $0.showInMenuBar || (autoShow.enabled && $0.autoShow && busy.contains($0.id)) }
+    }
 
     /// Items in the Other metrics list and the overview, in order.
     public var menuItems: [ItemConfig] { items.filter(\.showInMenu) }

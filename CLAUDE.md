@@ -38,6 +38,8 @@ On Linux, build only the core: `swift build --target StatsCore` and `swift test`
 - Collectors never throw to the UI. On failure they return `nil` and the UI shows "Not available on this Mac".
 - Per-app GPU runs only while its panel is open. `nettop` runs only while per-app network tracking is on
   (`docs/kb/product-spec.md` section 12.1): menus or the Network Activity window open, a short time after, or high activity.
+- A hidden item shows itself in the menu bar while busy (`docs/kb/product-spec.md` section 2.4). Busy rules live in
+  `Sources/StatsCore/Busy/` (model layer); keep them testable there, not in the UI.
 - Ranked "top" lists keep a stable order and color live numbers green → red (`docs/kb/product-spec.md` section 5.1).
   Never re-sort them on every refresh.
 - No App Sandbox. The only network request is the Public IP lookup (`docs/kb/product-spec.md` section 5.2): HTTPS to

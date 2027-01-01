@@ -49,6 +49,9 @@ struct MetricMenuView: View {
                 .lineLimit(1)
                 .padding(.horizontal, 8)
                 .padding(.top, 3)
+            if let busy = model.busy[item.id] {
+                BusySection(item: item, state: busy)
+            }
             RangeChips(selection: model.itemBinding(item.id, \.menuRange, fallback: item.menuRange))
             MetricChart(item: item, range: item.menuRange)
                 .padding(.horizontal, 4)

@@ -8,7 +8,8 @@ import StatsCore
 /// 6 and 7.5 check that Top apps keeps one size and nettop works, then open Interfaces (CI takes a screenshot
 /// at about 9 s) · 9.5 check Interfaces · 10.5 open the overview (⌥-click Memory) · 12.5 open Settings by URL ·
 /// 13.5 open Network Activity by URL · 14.5 check it and pick a period on its chart (CI takes a screenshot at
-/// about 15.5 s) · 16.5 quit.
+/// about 15.5 s) · 16.5 mark Disk I/O busy · 17 check it shows, narrow, and click it · 18 check its menu
+/// (CI screenshot at about 19 s) · 19.5 quit.
 @MainActor
 final class SelfTest {
     static var reportPath: String? { ProcessInfo.processInfo.environment["MACSTATS_SELFTEST"] }
@@ -93,6 +94,26 @@ final class SelfTest {
             self.log("INFO picked a period on the Network Activity chart: \(apps) apps moved data in it")
         }
         step(16.5) {
+            // Disk I/O is hidden by default: when busy it must show itself (docs/kb/product-spec.md section 2.4).
+            for w in NSApp.windows where w.title == NetworkWindowController.title { w.close() }
+            self.panels.close()
+            self.model.markBusyForSelfTest("dio")
+        }
+        step(17) {
+            let button = self.statusBar.button(for: "dio")
+            let width = button?.window?.frame.width ?? 0
+            let ok = button != nil && width > 0 && width <= 20
+            self.log("\(ok ? "PASS" : "FAIL") busy Disk I/O shows in the menu bar, narrow: width \(width)")
+            if !ok { self.failures += 1 }
+            self.open("dio", alt: false)
+        }
+        step(18) {
+            self.check(level: 0, "Busy Disk I/O menu")
+            let listed = self.model.openBreakdowns.contains(.diskProcesses)
+            self.log("\(listed ? "PASS" : "FAIL") the busy menu samples the processes using the disk")
+            if !listed { self.failures += 1 }
+        }
+        step(19.5) {
             self.panels.close()
             self.finish()
         }

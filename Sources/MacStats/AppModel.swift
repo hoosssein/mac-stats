@@ -37,6 +37,8 @@ final class AppModel {
     /// Why per-app network tracking runs right now. Nil = it does not run.
     private(set) var netTrackingReason: String?
     private(set) var networkWindowOpen = false
+    /// Items that are unusually busy right now, by item id (docs/kb/product-spec.md section 2.4).
+    private(set) var busy: [String: BusyState] = [:]
     /// The period picked on the Network Activity chart (seconds since 1970). Nil = the table shows live values.
     var networkPeriod: ClosedRange<Double>?
 
@@ -67,6 +69,9 @@ final class AppModel {
     /// The local addresses when the public IP was last asked; a change means a new network.
     @ObservationIgnored private var publicIPLocalKey: String?
     @ObservationIgnored private var eventsDirty = false
+    @ObservationIgnored private var busyDetectors: [String: BusyDetector] = [:]
+    /// Called when an item becomes busy or calm, so the menu bar can add or remove it.
+    @ObservationIgnored var onBusyChange: (() -> Void)?
     /// Opens the Network Activity window (set by the app delegate).
     @ObservationIgnored var openNetworkWindow: (() -> Void)?
     /// Called after every config change with the old and new config.
@@ -356,6 +361,45 @@ final class AppModel {
         updateNetTracking()
     }
 
+    // MARK: Busy items (docs/kb/product-spec.md section 2.4)
+
+    /// Ids of busy items; the config decides which of them show in the menu bar.
+    var autoShowCandidates: Set<String> { Set(busy.keys) }
+
+    /// Feeds each sampled item's value into its busy detector.
+    private func updateBusy(_ r: SampleResult) {
+        let kinds = r.sampledKinds
+        let high = netTracker.currentEvent != nil
+        var changed = false
+        for item in config.items where kinds.contains(item.kind) {
+            guard let input = BusyRules.input(for: item, state: live, highNetworkActivity: high) else { continue }
+            var d = busyDetectors[item.id] ?? BusyDetector(rule: BusyRules.rule(for: item.kind, config.autoShow))
+            d.rule = BusyRules.rule(for: item.kind, config.autoShow)
+            if let change = d.add(input.value, at: r.time, forced: input.forced) {
+                changed = true
+                Log.sampling.notice("\(item.kind.rawValue, privacy: .public) is \(change == .started ? "busy" : "calm again", privacy: .public)")
+            }
+            busyDetectors[item.id] = d
+            if busy[item.id] != d.state { busy[item.id] = d.state }
+        }
+        let ids = Set(config.items.map(\.id))
+        for id in busy.keys where !ids.contains(id) { busy[id] = nil; changed = true }
+        busyDetectors = busyDetectors.filter { ids.contains($0.key) }
+        if changed { onBusyChange?() }
+    }
+
+    /// For the CI self-test only: marks an item busy as if its rule had fired. It calms down like any busy item.
+    func markBusyForSelfTest(_ id: String) {
+        guard let item = config.item(id: id) else { return }
+        let rule = BusyRules.rule(for: item.kind, config.autoShow)
+        var d = BusyDetector(rule: rule)
+        let value = BusyRules.input(for: item, state: live, highNetworkActivity: false)?.value ?? 0
+        d.add(value, at: now, forced: .aboveLimit(rule.limit ?? 0))
+        busyDetectors[id] = d
+        busy[id] = d.state
+        onBusyChange?()
+    }
+
     private func saveEvents() {
         guard eventsDirty else { return }
         eventsDirty = false
@@ -521,6 +565,7 @@ final class AppModel {
         }
         live.time = r.time
         if let n = r.network { detectHighActivity(n, at: r.time) }
+        updateBusy(r)
         updateRankings(now: r.time)
         updateNetTracking()
 

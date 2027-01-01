@@ -14,7 +14,7 @@ StatsKit collectors ──► Sampler (actor) ──► StatsStore (@MainActor, 
 
 | Target | Layer | Contents | Platform |
 | --- | --- | --- | --- |
-| `StatsCore` | model / domain | Config model and defaults, metric descriptors, snapshot types, ring buffers, tiered history and downsampling, formatting, scale math, time labels, CPU and counter delta math, stable ranking and heat levels (`Presentation/StableRanking.swift`), high activity detector and per-app network tracker (`Network/NetActivity.swift`). Foundation only. | macOS and Linux (tested on both) |
+| `StatsCore` | model / domain | Config model and defaults, metric descriptors, snapshot types, ring buffers, tiered history and downsampling, formatting, scale math, time labels, CPU and counter delta math, stable ranking and heat levels (`Presentation/StableRanking.swift`), high activity detector and per-app network tracker (`Network/NetActivity.swift`), busy detection (`Busy/`), the process catalog (`Presentation/ProcessCatalog.swift`). Foundation only. | macOS and Linux (tested on both) |
 | `StatsKit` | data | Collectors (Mach, sysctl, IOKit, libproc, `nettop`), process sampler, `Sampler` actor, SQLite history database, network events file (`NetEventStore`), public IP lookup (`PublicIPLookup`, the only network request), folder scanner. | macOS |
 | `MacStats` | UI (executable) | App entry, status items and menu bar renderer, panel controller (3 levels), SwiftUI views (menus, overview, charts, breakdowns), settings window, Network Activity window (`Network/`). | macOS |
 | `StatsCoreTests` | tests | Unit tests for StatsCore. | macOS and Linux |
@@ -81,8 +81,9 @@ so short spikes survive downsampling.
   side menu, Top apps and the Interfaces breakdown, then the overview (⌥-click), the same way a click does. Each panel
   must be visible, at least 100 points wide and 50 tall, and on a screen. Top apps must keep one size for 1.5 s,
   and `nettop` must run while a menu is open. Then it opens Settings by `macstats://settings` and the Network
-  Activity window by `macstats://network`, which must be visible with tracking on. It writes the report and exits
-  0 (pass) or 1 (fail).
-- CI runs it on macOS after bundling, takes three screenshots (menus, overview, network window), and uploads the
-  report and screenshots.
+  Activity window by `macstats://network`, which must be visible with tracking on, and picks a period on its chart.
+  Last, it marks Disk I/O (hidden by default) busy: it must show itself in the menu bar, at most 20 pt wide, and
+  its menu must sample the disk processes list. It writes the report and exits 0 (pass) or 1 (fail).
+- CI runs it on macOS after bundling, takes four screenshots (menus, overview, network window, busy item), and
+  uploads the report and screenshots.
 - During the test, CI also starts a second copy of the app and fails if it does not quit by itself (single instance).

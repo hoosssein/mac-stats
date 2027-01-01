@@ -105,6 +105,7 @@ final class PanelController {
             content = .itemMenu(itemID: itemID, withOthers: true, back: false)
         }
         model.panelOpened()
+        statusBar?.keepID = itemID == "all" ? nil : itemID
         // Switching to another item closes the old side panels first.
         for i in 1..<PanelController.levels { closeLevel(i) }
         highlighted[0] = nil
@@ -118,6 +119,7 @@ final class PanelController {
         for i in 0..<PanelController.levels { closeLevel(i) }
         anchorID = nil
         statusBar?.highlight(nil)
+        statusBar?.keepID = nil
         removeMonitors()
         model.setOpenBreakdowns([:])
         model.panelsClosed()
@@ -150,6 +152,11 @@ final class PanelController {
         var open: [BreakdownKind: String] = [:]
         for c in contents {
             if let c, let kind = c.breakdownKind, let id = c.breakdownItemID { open[kind] = id }
+            // A busy item's menu lists what uses the resource most, so sample that list too.
+            if case .itemMenu(let id, _, _)? = c, model.busy[id] != nil, let item = model.config.item(id: id) {
+                let kind = BusyRules.processKind(for: item.kind)
+                if open[kind] == nil { open[kind] = id }
+            }
         }
         model.setOpenBreakdowns(open)
     }

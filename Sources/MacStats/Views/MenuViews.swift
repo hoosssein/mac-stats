@@ -67,7 +67,9 @@ struct MetricMenuView: View {
                     }
                 }
             }
-            if withOthers && model.config.menu.showOtherMetrics {
+            // An item shown only because it is busy keeps its menu short: the busy box is what matters.
+            let shownForBusy = !item.showInMenuBar && model.busy[item.id] != nil
+            if withOthers && model.config.menu.showOtherMetrics && !shownForBusy {
                 OtherMetricsList(level: level, excluding: item.id, title: "Other metrics")
             }
             MenuDivider()

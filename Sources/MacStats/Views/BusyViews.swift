@@ -33,7 +33,7 @@ struct BusySection: View {
                 .foregroundStyle(.secondary)
                 .padding(.top, 3)
             if case .list(let rows) = m.content, !rows.isEmpty {
-                ForEach(rows.prefix(5)) { row in BusyProcessRow(row: row) }
+                ForEach(rows.prefix(3)) { row in BusyProcessRow(row: row) }
             } else {
                 Text(m.emptyText ?? "Collecting…").font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
@@ -64,8 +64,9 @@ struct BusyProcessRow: View {
                     Text(about)
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(about)
                 } else {
                     // Not in the built-in list: the browser searches for it. Mac Stats itself sends nothing.
                     Button {

@@ -76,10 +76,12 @@ spikes do not count):
   time.
 - A busy item's menu starts with a red-tinted box: **Shown because it is busy** (or **Busy right now** for an item
   that is in the menu bar anyway), since when, one line with the value and the reason (for example
-  `CPU 78% · over the 60% limit` or `Disk I/O 240 MB/s · 8× its normal 30 MB/s`), and **Using it most**: the top 5
+  `CPU 78% · over the 60% limit` or `Disk I/O 240 MB/s · 8× its normal 30 MB/s`), and **Using it most**: the top 3
   of its processes list (CPU, Memory or Disk I/O top processes, GPU or Network top apps; Disk usage uses the disk
   top processes). The list follows section 5.1: stable order, heat colors.
-- Each process has a short **what is this?** line from a built-in list of common macOS processes and apps. A name
+- The menu of an item shown only because it is busy leaves out the Other metrics list, so it stays short.
+- Each process has a short **what is this?** line (one line; the full text on hover) from a built-in list of
+  common macOS processes and apps. A name
   that is not in the list gets a **Search the web** button instead. It opens a DuckDuckGo search for
   `macOS process "<name>"` in the browser. Mac Stats itself sends nothing. The same description is the tooltip of
   rows in the Top processes breakdowns.

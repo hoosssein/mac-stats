@@ -91,6 +91,9 @@ final class StatusBarController: NSObject {
 
     func button(for id: String) -> NSStatusBarButton? { items[id]?.button }
 
+    /// The item's own width, without the spacing macOS adds around it (for the self-test).
+    func length(for id: String) -> CGFloat? { items[id]?.length }
+
     func isStatusButtonWindow(_ window: NSWindow?) -> Bool {
         guard let window else { return false }
         return items.values.contains { $0.button?.window === window }

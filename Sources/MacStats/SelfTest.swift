@@ -9,7 +9,7 @@ import StatsCore
 /// at about 9 s) · 9.5 check Interfaces · 10.5 open the overview (⌥-click Memory) · 12.5 open Settings by URL ·
 /// 13.5 open Network Activity by URL · 14.5 check it and pick a period on its chart (CI takes a screenshot at
 /// about 15.5 s) · 16.5 mark Disk I/O busy · 17 check it shows, narrow, and click it · 18 check its menu
-/// (CI screenshot at about 19 s) · 19.5 quit.
+/// (CI screenshot at about 19 s) · 21 quit.
 @MainActor
 final class SelfTest {
     static var reportPath: String? { ProcessInfo.processInfo.environment["MACSTATS_SELFTEST"] }
@@ -101,9 +101,10 @@ final class SelfTest {
         }
         step(17) {
             let button = self.statusBar.button(for: "dio")
-            let width = button?.window?.frame.width ?? 0
-            let ok = button != nil && width > 0 && width <= 20
-            self.log("\(ok ? "PASS" : "FAIL") busy Disk I/O shows in the menu bar, narrow: width \(width)")
+            let length = self.statusBar.length(for: "dio") ?? 0
+            let window = button?.window?.frame.width ?? 0
+            let ok = button != nil && length > 0 && length <= 14
+            self.log("\(ok ? "PASS" : "FAIL") busy Disk I/O shows in the menu bar, narrow: \(length) pt (\(window) pt with the spacing macOS adds)")
             if !ok { self.failures += 1 }
             self.open("dio", alt: false)
         }
@@ -113,7 +114,7 @@ final class SelfTest {
             self.log("\(listed ? "PASS" : "FAIL") the busy menu samples the processes using the disk")
             if !listed { self.failures += 1 }
         }
-        step(19.5) {
+        step(21) {
             self.panels.close()
             self.finish()
         }

@@ -64,9 +64,9 @@ jobs:
           else
             echo "PASS second instance quit by itself"
           fi
-          sleep 2
+          sleep 3
           screencapture -x build/selftest-menus.png || true
-          sleep 4
+          sleep 3
           screencapture -x build/selftest-overview.png || true
           sleep 3.5
           screencapture -x build/selftest-network.png || true

@@ -108,8 +108,11 @@ Top to bottom:
 
 Breakdown panel types:
 
-- **List**: icon, name, optional sub line, small sparkline, value. Shows up to **Rows in breakdown panels** (5, 8, 12),
+- **List**: icon, name, optional sub line, value, small sparkline. Shows up to **Rows in breakdown panels** (5, 8, 12),
   then `+ N more · change in item settings`. Ranked lists follow section 5.1.
+  The value and the sparkline are fixed-width columns: the value first (right-aligned), the sparkline at the right
+  edge. So both line up in every row, whatever the value's length (`–` for an idle row, or `↓ 12.3 MB/s`).
+  A row without a sparkline keeps the empty space when other rows have one.
 - **Bars**: grouped horizontal bars (for example performance and efficiency cores, volumes). Bars over 65% are warning
   color, over 85% critical color.
 - **Key-value**: a small chart with scale numbers (when it has history) and key-value lines.

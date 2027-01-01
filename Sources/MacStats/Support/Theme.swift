@@ -67,6 +67,9 @@ enum Theme {
     /// Row heights of ranked lists with fixed slots (one line, or a name with a second line).
     static let listRowHeight: CGFloat = 24
     static let listRowHeightTwoLines: CGFloat = 36
+    /// Fixed columns of list rows: the value ("↓ 999.9 MB/s" fits), then the small chart at the right edge.
+    static let listValueWidth: CGFloat = 84
+    static let listChartWidth: CGFloat = 40
 
     static let menuWidth: CGFloat = 322
     static let breakdownWidth: CGFloat = 300

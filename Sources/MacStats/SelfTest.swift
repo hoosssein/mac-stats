@@ -5,8 +5,9 @@ import StatsCore
 /// It opens real panels the same way a click does, checks that each one is visible, big enough and on
 /// a screen, writes a report and quits (exit code 0 = pass, 1 = fail).
 /// Timeline (seconds after launch): 3 open CPU menu · 4 open Network side menu · 5 open Top apps ·
-/// 6 and 8.5 check that Top apps keeps one size and nettop works · 9 open Interfaces · 10.5 open the
-/// overview (⌥-click Memory) · 12.5 open Settings by URL · 13.5 open Network Activity by URL · 16.5 quit.
+/// 6 and 7.5 check that Top apps keeps one size and nettop works, then open Interfaces (CI takes a screenshot
+/// at about 9 s) · 9.5 check Interfaces · 10.5 open the overview (⌥-click Memory) · 12.5 open Settings by URL ·
+/// 13.5 open Network Activity by URL · 16.5 quit.
 @MainActor
 final class SelfTest {
     static var reportPath: String? { ProcessInfo.processInfo.environment["MACSTATS_SELFTEST"] }
@@ -43,7 +44,7 @@ final class SelfTest {
             self.check(level: 2, "Top apps breakdown")
             self.topAppsFrame = self.panels.frame(level: 2)
         }
-        step(8.5) {
+        step(7.5) {
             // Fixed row slots: the panel must not change size while apps come and go.
             let now = self.panels.frame(level: 2)
             let same = abs(now.width - self.topAppsFrame.width) < 1 && abs(now.height - self.topAppsFrame.height) < 1

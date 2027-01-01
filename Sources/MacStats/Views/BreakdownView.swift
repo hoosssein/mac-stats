@@ -48,8 +48,9 @@ struct BreakdownView: View {
                 if m.fixedRows > 0 {
                     // A fixed number of slots: the panel keeps one size while rows come and go.
                     let height = m.twoLineRows ? Theme.listRowHeightTwoLines : Theme.listRowHeight
+                    let charts = rows.contains { $0.sparkKey != nil }
                     VStack(spacing: 0) {
-                        ForEach(rows) { row in listRow(row, item).frame(height: height) }
+                        ForEach(rows) { row in listRow(row, item, chartColumn: charts).frame(height: height) }
                         ForEach(rows.count..<max(rows.count, m.fixedRows), id: \.self) { _ in
                             Color.clear.frame(height: height)
                         }
@@ -61,7 +62,8 @@ struct BreakdownView: View {
                         }
                     }
                 } else {
-                    ForEach(rows) { row in listRow(row, item).padding(.vertical, 4) }
+                    let charts = rows.contains { $0.sparkKey != nil }
+                    ForEach(rows) { row in listRow(row, item, chartColumn: charts).padding(.vertical, 4) }
                 }
             case .bars(let groups):
                 ForEach(groups) { g in
@@ -155,7 +157,10 @@ struct BreakdownView: View {
 
     /// One list row. The value is colored by its live heat (green = lowest shown, red = highest shown);
     /// a row with no live value keeps its place but is dimmed.
-    private func listRow(_ row: ListRow, _ item: ItemConfig) -> some View {
+    /// The value and the chart are fixed-width columns (value first, chart at the right edge), so they line up
+    /// in every row, whatever the value's length ("–" or "↓ 12.3 MB/s"). `chartColumn` keeps the chart's space
+    /// in rows without a chart when other rows of the list have one.
+    private func listRow(_ row: ListRow, _ item: ItemConfig, chartColumn: Bool) -> some View {
         HStack(spacing: 8) {
             InitialIcon(name: row.name)
             VStack(alignment: .leading, spacing: 0) {
@@ -170,15 +175,23 @@ struct BreakdownView: View {
                 }
             }
             Spacer(minLength: 4)
-            if row.sparkKey != nil {
-                Sparkline(values: model.appSpark(row.sparkKey), color: item.color.color)
-                    .frame(width: 40, height: 14)
-            }
             Text(row.value)
                 .font(Theme.mono.weight(row.heat == nil ? .regular : .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .foregroundStyle(row.heat.map(Theme.heat) ?? Color.primary)
+                .frame(width: Theme.listValueWidth, alignment: .trailing)
+            if chartColumn {
+                Group {
+                    if row.sparkKey != nil {
+                        Sparkline(values: model.appSpark(row.sparkKey), color: item.color.color)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: Theme.listChartWidth, height: 14)
+            }
         }
         .font(.system(size: 12.5))
         .opacity(row.idle ? 0.45 : 1)

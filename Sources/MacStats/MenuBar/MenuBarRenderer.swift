@@ -70,6 +70,8 @@ enum MenuBarRenderer {
                 NSBezierPath(roundedRect: NSRect(x: r.minX, y: r.minY, width: 5, height: 15 * fill), xRadius: 1.5, yRadius: 1.5).fill()
             }))
             addNumber(presenter.menuBarText)
+        case .narrow:
+            break   // drawn by narrowImage above
         case .twoValues:
             let lines = presenter.menuBarTwo
             let attrs: [NSAttributedString.Key: Any] = [.font: twoFont, .foregroundColor: NSColor.labelColor]
